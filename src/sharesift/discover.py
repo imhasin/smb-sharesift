@@ -199,6 +199,10 @@ class ImpacketLdap:
                 conn = self._connect(scheme)
             except Exception as e:  # noqa: BLE001 - impacket raises many types
                 errors.append(f"{scheme}: {type(e).__name__}: {e}")
+                if _bad_credentials(e):
+                    # the password/hash/ticket itself was rejected: another transport would only
+                    # spend one more bad-password attempt against the lockout threshold
+                    raise DiscoveryError(f"LDAP bind rejected the credentials ({scheme}): {e}") from e
                 self.log(f"LDAP bind over {scheme} failed ({type(e).__name__}); trying next transport")
                 continue
             out: List[Dict[str, str]] = []
@@ -223,6 +227,20 @@ class ImpacketLdap:
                     continue
             return out
         raise DiscoveryError("LDAP discovery failed - " + "; ".join(errors))
+
+
+# AD bind error sub-codes (the "data XXX" field) and Kerberos errors that mean the secret or the
+# account is bad, as opposed to a transport/signing problem worth retrying on the other scheme
+_BAD_CRED_MARKERS = (
+    "invalidCredentials", "data 52e", "data 775", "data 533", "data 701", "data 532", "data 773",
+    "KDC_ERR_PREAUTH_FAILED", "KDC_ERR_CLIENT_REVOKED", "KDC_ERR_C_PRINCIPAL_UNKNOWN", "KDC_ERR_KEY_EXPIRED",
+    "STATUS_LOGON_FAILURE", "STATUS_ACCOUNT_LOCKED_OUT", "STATUS_ACCOUNT_DISABLED",
+)
+
+
+def _bad_credentials(e: BaseException) -> bool:
+    msg = str(e)
+    return any(m in msg for m in _BAD_CRED_MARKERS)
 
 
 def _is_ip(s: str) -> bool:

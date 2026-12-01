@@ -42,6 +42,10 @@ _SKIP_SHARES = {"ipc$", "print$"}
 _SEV_RANK = {s: i for i, s in enumerate(reversed(SEV_ORDER))}  # info=0 .. critical=4
 
 
+class _Stopped(BackendError):
+    """The scan is aborting; no new logons."""
+
+
 @dataclass
 class ScanOptions:
     threads: int = 16
@@ -128,17 +132,35 @@ class Scanner:
         if be is not None:
             return be
         try:
-            if not self._auth_verified:
-                with self._auth_lock:  # first logon is serialised
-                    be = self.factory(host)
-                    self._auth_verified = True
-            else:
-                be = self.factory(host)
+            be = self._login(host)
         except AuthError as e:
-            self._auth_failed(e)
+            if not getattr(e, "counted", False):
+                self._auth_failed(e)
             raise
         cache[host] = be
         return be
+
+    def _login(self, host: str) -> Backend:
+        """Open a backend. Until one logon has succeeded, logons are serialised and a thread that
+        was waiting behind a rejected logon does not try again: otherwise every queued host spends
+        one bad-password attempt before the abort is noticed (two hosts = two failures even with
+        --max-auth-fail 1)."""
+        if self._auth_verified:
+            return self.factory(host)
+        with self._auth_lock:
+            if self.stop.is_set():
+                raise _Stopped()
+            if self._auth_verified:
+                return self.factory(host)
+            try:
+                be = self.factory(host)
+            except AuthError as e:
+                # record the failure (and set stop) before the next waiter gets the lock
+                self._auth_failed(e)
+                e.counted = True  # type: ignore[attr-defined]
+                raise
+            self._auth_verified = True
+            return be
 
     def _drop_backend(self, host: str) -> None:
         cache = self._tl.__dict__.setdefault("b", {})
@@ -231,19 +253,24 @@ class Scanner:
 
     def factory_for_enum(self, host: str) -> Optional[Backend]:
         try:
-            if not self._auth_verified:
-                with self._auth_lock:
-                    be = self.factory(host)
-                    self._auth_verified = True
-                    return be
-            return self.factory(host)
+            return self._login(host)
+        except _Stopped:
+            return None
         except AuthError as e:
-            self._auth_failed(e)
+            if not getattr(e, "counted", False):
+                self._auth_failed(e)
             return None
         except BackendError as e:
-            self.ui.debug(f"{host}: {e}")
+            # 445 answered but the session could not be set up (Kerberos error, SPN/ticket problem,
+            # SMB dialect refused ...). Say so without -v, or a one-host scan ends with only "1 errors".
             with self.stats.lock:
                 self.stats.errors += 1
+                self.stats.hosts_logon_failed += 1
+                n = self.stats.hosts_logon_failed
+            if n <= 5:
+                self.ui.warn(f"cannot open an SMB session: {e}" + (" (further host failures only with -v)" if n == 5 else ""))
+            else:
+                self.ui.debug(f"{host}: {e}")
             return None
 
     def _consider_share(self, host: str, be: Backend, s: ShareInfo) -> None:

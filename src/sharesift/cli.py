@@ -284,6 +284,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         f"done in {fmt_dur(finished - started)}: {stats.files_done:,} files read ({fmt_bytes(stats.bytes_read)}), "
         f"{stats.dirs_listed:,} dirs, {stats.shares_readable} readable shares, {stats.denied} access-denied, {stats.errors} errors"
     )
+    denied_shares = sum(1 for r in scanner.shares if not r.get("readable") and r.get("error") == "access denied")
+    down = stats.hosts_total - stats.hosts_up if stats.hosts_total else 0
+    if denied_shares or down or stats.hosts_logon_failed:
+        ui.info(
+            f"hosts: {stats.hosts_up}/{stats.hosts_total} answered on SMB"
+            + (f", {stats.hosts_logon_failed} refused the logon or SMB session" if stats.hosts_logon_failed else "")
+            + (f"; {denied_shares} share(s) listed but not readable by this account (see shares.csv)" if denied_shares else "")
+        )
     ui.info("findings: " + ", ".join(f"{s} {cnt.get(s, 0)}" for s in SEV_ORDER) + f"  (total {len(sink.findings)})")
     for k, v in paths.items():
         ui.info(f"  {k:<7} {v}")

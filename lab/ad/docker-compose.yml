@@ -1,0 +1,22 @@
+# Throwaway AD lab: corp.local DC (dc01) + joined file server (fs01) on an internal bridge.
+# No ports are published; the containers are reachable only from this host via 172.30.0.0/24.
+# Add to /etc/hosts:  172.30.0.10 dc01.corp.local corp.local   172.30.0.20 fs01.corp.local
+services:
+  dc01:
+    build: .
+    image: sharesift-lab-samba
+    hostname: dc01
+    privileged: true          # samba-tool provision needs xattrs / ACLs
+    environment: [DC_IP=172.30.0.10]
+    networks: {labnet: {ipv4_address: 172.30.0.10}}
+  fs01:
+    image: sharesift-lab-samba
+    hostname: fs01
+    privileged: true
+    entrypoint: ["/member.sh"]
+    dns: [172.30.0.10]
+    depends_on: [dc01]
+    networks: {labnet: {ipv4_address: 172.30.0.20}}
+networks:
+  labnet:
+    ipam: {config: [{subnet: 172.30.0.0/24}]}
