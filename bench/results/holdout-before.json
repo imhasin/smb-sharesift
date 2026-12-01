@@ -1,0 +1,449 @@
+{
+ "label": "holdout-before",
+ "counts": [
+  41,
+  70
+ ],
+ "tools": {
+  "sharesift": {
+   "tp": 28,
+   "fn": 13,
+   "fp": 2,
+   "tn": 68,
+   "precision": 0.933,
+   "recall": 0.683,
+   "f1": 0.789,
+   "recall_content": 0.683,
+   "findings": 39,
+   "findings_in_clean": 2,
+   "groups": {
+    "password": [
+     12,
+     17
+    ],
+    "api-key": [
+     10,
+     13
+    ],
+    "financial": [
+     6,
+     11
+    ],
+    "path-only": [
+     0,
+     0
+    ]
+   },
+   "missed": [
+    "bots/telegram.py",
+    "ci/docker_login.sh",
+    "ci/vault.sh",
+    "crypto/ledger_recovery.docx",
+    "finance/ap/remittance.html",
+    "finance/ap/wire_request_0412.eml",
+    "finance/board/MNPI_merger_brief.txt",
+    "finance/tax/vendor_w9_log.csv",
+    "it/handover_notes.docx",
+    "it/ticket_4411.txt",
+    "ops/ldapsearch.sh",
+    "ops/vpn_connect.sh",
+    "src/go/db.go"
+   ],
+   "false_positives": [
+    "src/lib/Credentials.cs",
+    "src/test/mock_users.json"
+   ],
+   "seconds": 1.32
+  },
+  "sharesift-high": {
+   "tp": 20,
+   "fn": 21,
+   "fp": 0,
+   "tn": 70,
+   "precision": 1.0,
+   "recall": 0.488,
+   "f1": 0.656,
+   "recall_content": 0.488,
+   "findings": 23,
+   "findings_in_clean": 0,
+   "groups": {
+    "password": [
+     10,
+     17
+    ],
+    "api-key": [
+     10,
+     13
+    ],
+    "financial": [
+     0,
+     11
+    ],
+    "path-only": [
+     0,
+     0
+    ]
+   },
+   "missed": [
+    "bots/telegram.py",
+    "ci/docker_login.sh",
+    "ci/vault.sh",
+    "crypto/hot_wallet.env",
+    "crypto/ledger_recovery.docx",
+    "finance/ap/remittance.html",
+    "finance/ap/wire_request_0412.eml",
+    "finance/board/MNPI_merger_brief.txt",
+    "finance/customers.json",
+    "finance/hr/comp_review.csv",
+    "finance/tax/vendor_w9_log.csv",
+    "finance/uk_suppliers.txt",
+    "finance/vendors.xml",
+    "hr/benefits_enrol.xml",
+    "it/handover_notes.docx",
+    "it/ticket_4411.txt",
+    "ops/ldapsearch.sh",
+    "ops/redis.conf",
+    "ops/snmpd.conf",
+    "ops/vpn_connect.sh",
+    "src/go/db.go"
+   ],
+   "false_positives": [],
+   "seconds": 1.27
+  },
+  "gitleaks": {
+   "tp": 9,
+   "fn": 32,
+   "fp": 0,
+   "tn": 70,
+   "precision": 1.0,
+   "recall": 0.22,
+   "f1": 0.36,
+   "recall_content": 0.22,
+   "findings": 10,
+   "findings_in_clean": 0,
+   "groups": {
+    "password": [
+     0,
+     17
+    ],
+    "api-key": [
+     8,
+     13
+    ],
+    "financial": [
+     1,
+     11
+    ],
+    "path-only": [
+     0,
+     0
+    ]
+   },
+   "missed": [
+    "bots/telegram.py",
+    "ci/docker_login.sh",
+    "crypto/ledger_recovery.docx",
+    "deploy/docker-compose.override.yml",
+    "deploy/k8s/db-secret.yaml",
+    "finance/ap/remittance.html",
+    "finance/ap/wire_request_0412.eml",
+    "finance/board/MNPI_merger_brief.txt",
+    "finance/customers.json",
+    "finance/hr/comp_review.csv",
+    "finance/tax/vendor_w9_log.csv",
+    "finance/uk_suppliers.txt",
+    "finance/vendors.xml",
+    "hr/benefits_enrol.xml",
+    "it/accounts_export.xlsx",
+    "it/handover_notes.docx",
+    "it/ticket_4411.txt",
+    "mail/welcome.eml",
+    "ops/ldapsearch.sh",
+    "ops/map_drives.cmd",
+    "ops/redis.conf",
+    "ops/remote_install.ps1",
+    "ops/schedule.bat",
+    "ops/smb_copy.sh",
+    "ops/smb_creds.txt",
+    "ops/snmpd.conf",
+    "ops/vpn_connect.sh",
+    "src/client/upload.py",
+    "src/go/db.go",
+    "src/ruby/mailer.rb",
+    "src/svc/application.yml",
+    "src/web/db.js"
+   ],
+   "false_positives": [],
+   "seconds": 0.05
+  },
+  "betterleaks": {
+   "tp": 16,
+   "fn": 25,
+   "fp": 1,
+   "tn": 69,
+   "precision": 0.941,
+   "recall": 0.39,
+   "f1": 0.552,
+   "recall_content": 0.39,
+   "findings": 19,
+   "findings_in_clean": 2,
+   "groups": {
+    "password": [
+     3,
+     17
+    ],
+    "api-key": [
+     12,
+     13
+    ],
+    "financial": [
+     1,
+     11
+    ],
+    "path-only": [
+     0,
+     0
+    ]
+   },
+   "missed": [
+    "bots/telegram.py",
+    "crypto/ledger_recovery.docx",
+    "finance/ap/remittance.html",
+    "finance/ap/wire_request_0412.eml",
+    "finance/board/MNPI_merger_brief.txt",
+    "finance/customers.json",
+    "finance/hr/comp_review.csv",
+    "finance/tax/vendor_w9_log.csv",
+    "finance/uk_suppliers.txt",
+    "finance/vendors.xml",
+    "hr/benefits_enrol.xml",
+    "it/accounts_export.xlsx",
+    "it/handover_notes.docx",
+    "it/ticket_4411.txt",
+    "mail/welcome.eml",
+    "ops/ldapsearch.sh",
+    "ops/map_drives.cmd",
+    "ops/redis.conf",
+    "ops/remote_install.ps1",
+    "ops/schedule.bat",
+    "ops/smb_copy.sh",
+    "ops/snmpd.conf",
+    "ops/vpn_connect.sh",
+    "src/client/upload.py",
+    "src/go/db.go"
+   ],
+   "false_positives": [
+    "src/test/mock_users.json"
+   ],
+   "seconds": 0.29
+  },
+  "trufflehog": {
+   "tp": 6,
+   "fn": 35,
+   "fp": 0,
+   "tn": 70,
+   "precision": 1.0,
+   "recall": 0.146,
+   "f1": 0.255,
+   "recall_content": 0.146,
+   "findings": 7,
+   "findings_in_clean": 0,
+   "groups": {
+    "password": [
+     0,
+     17
+    ],
+    "api-key": [
+     6,
+     13
+    ],
+    "financial": [
+     0,
+     11
+    ],
+    "path-only": [
+     0,
+     0
+    ]
+   },
+   "missed": [
+    "bots/telegram.py",
+    "ci/vault.sh",
+    "crypto/hot_wallet.env",
+    "crypto/ledger_recovery.docx",
+    "deploy/docker-compose.override.yml",
+    "deploy/k8s/db-secret.yaml",
+    "finance/ap/remittance.html",
+    "finance/ap/wire_request_0412.eml",
+    "finance/board/MNPI_merger_brief.txt",
+    "finance/customers.json",
+    "finance/hr/comp_review.csv",
+    "finance/tax/vendor_w9_log.csv",
+    "finance/uk_suppliers.txt",
+    "finance/vendors.xml",
+    "hr/benefits_enrol.xml",
+    "infra/gcp-sa.json",
+    "it/accounts_export.xlsx",
+    "it/handover_notes.docx",
+    "it/ticket_4411.txt",
+    "mail/welcome.eml",
+    "ops/ldapsearch.sh",
+    "ops/map_drives.cmd",
+    "ops/redis.conf",
+    "ops/remote_install.ps1",
+    "ops/schedule.bat",
+    "ops/smb_copy.sh",
+    "ops/smb_creds.txt",
+    "ops/snmpd.conf",
+    "ops/vpn_connect.sh",
+    "shop/config.json",
+    "src/client/upload.py",
+    "src/go/db.go",
+    "src/ruby/mailer.rb",
+    "src/svc/application.yml",
+    "src/web/db.js"
+   ],
+   "false_positives": [],
+   "seconds": 0.94
+  },
+  "detect-secrets": {
+   "tp": 13,
+   "fn": 28,
+   "fp": 5,
+   "tn": 65,
+   "precision": 0.722,
+   "recall": 0.317,
+   "f1": 0.441,
+   "recall_content": 0.317,
+   "findings": 33,
+   "findings_in_clean": 19,
+   "groups": {
+    "password": [
+     3,
+     17
+    ],
+    "api-key": [
+     9,
+     13
+    ],
+    "financial": [
+     1,
+     11
+    ],
+    "path-only": [
+     0,
+     0
+    ]
+   },
+   "missed": [
+    "ci/do_deploy.sh",
+    "ci/docker_login.sh",
+    "ci/vault.sh",
+    "crypto/ledger_recovery.docx",
+    "finance/ap/remittance.html",
+    "finance/ap/wire_request_0412.eml",
+    "finance/board/MNPI_merger_brief.txt",
+    "finance/customers.json",
+    "finance/hr/comp_review.csv",
+    "finance/tax/vendor_w9_log.csv",
+    "finance/uk_suppliers.txt",
+    "finance/vendors.xml",
+    "hr/benefits_enrol.xml",
+    "it/accounts_export.xlsx",
+    "it/handover_notes.docx",
+    "it/ticket_4411.txt",
+    "mail/welcome.eml",
+    "ops/ldapsearch.sh",
+    "ops/map_drives.cmd",
+    "ops/redis.conf",
+    "ops/remote_install.ps1",
+    "ops/schedule.bat",
+    "ops/smb_copy.sh",
+    "ops/snmpd.conf",
+    "ops/vpn_connect.sh",
+    "shop/config.json",
+    "src/client/upload.py",
+    "src/go/db.go"
+   ],
+   "false_positives": [
+    "deploy/helm/values.yaml",
+    "notebooks/analysis.ipynb",
+    "pkg/sbom.json",
+    "src/lib/constants.js",
+    "src/test/mock_users.json"
+   ],
+   "seconds": 0.55
+  },
+  "snaffler": {
+   "tp": 6,
+   "fn": 35,
+   "fp": 1,
+   "tn": 69,
+   "precision": 0.857,
+   "recall": 0.146,
+   "f1": 0.25,
+   "recall_content": 0.146,
+   "findings": 8,
+   "findings_in_clean": 1,
+   "groups": {
+    "password": [
+     3,
+     17
+    ],
+    "api-key": [
+     3,
+     13
+    ],
+    "financial": [
+     0,
+     11
+    ],
+    "path-only": [
+     0,
+     0
+    ]
+   },
+   "missed": [
+    "app/.env.production",
+    "app/mailgun.rb",
+    "bots/telegram.py",
+    "ci/do_deploy.sh",
+    "ci/docker_login.sh",
+    "ci/gitlab-deploy.sh",
+    "ci/vault.sh",
+    "crypto/hot_wallet.env",
+    "crypto/ledger_recovery.docx",
+    "deploy/docker-compose.override.yml",
+    "finance/ap/remittance.html",
+    "finance/ap/wire_request_0412.eml",
+    "finance/board/MNPI_merger_brief.txt",
+    "finance/customers.json",
+    "finance/hr/comp_review.csv",
+    "finance/tax/vendor_w9_log.csv",
+    "finance/uk_suppliers.txt",
+    "finance/vendors.xml",
+    "hr/benefits_enrol.xml",
+    "it/accounts_export.xlsx",
+    "it/handover_notes.docx",
+    "it/ticket_4411.txt",
+    "mail/welcome.eml",
+    "ops/ldapsearch.sh",
+    "ops/redis.conf",
+    "ops/smb_copy.sh",
+    "ops/smb_creds.txt",
+    "ops/snmpd.conf",
+    "ops/vpn_connect.sh",
+    "shop/config.json",
+    "src/client/upload.py",
+    "src/go/db.go",
+    "src/ruby/mailer.rb",
+    "src/svc/application.yml",
+    "src/web/db.js"
+   ],
+   "false_positives": [
+    "src/lib/Credentials.cs"
+   ],
+   "seconds": 0.05
+  }
+ }
+}

@@ -25,7 +25,7 @@
 macros:
   PASS: '(?:pass(?:word|wd|phrase|code|wort)?|pwd|pswd|psw|kennwort|contrase[nñ]a|motdepasse|mot_de_passe|senha|wachtwoord|parola|has[lł]o)'
   PASS_KEY_REJECT: '(?:bypass|compass|passage|passed|passing|passenger|passive|passport|passthru|passthrough|trespass|surpass|overpass|underpass|encompass|passcount|password(?:last|never|expir|polic|length|min|max|complex|field|text|box|char|label|reset|required|prompt|pattern|regex|error|change|age|history|hint|question|rule|strength|visible|toggle|type|input|cache|option|mode|requirement|filter|lockout|setting|attempts|retry)|pwd(?:last|never|expir|age|reset)|pass(?:word)?_?(?:last_?set|never_?expires|expired|policy|length)|(?:is|has|require[sd]?|enable[sd]?|disable[sd]?|show|hide|force|reset|change|set|get|forgot|confirm|verify|validate|check)_?pass(?:word)?$|filter|(?:^|[_\-.])(?:no|empty|blank|missing|wrong|invalid|incorrect)_?pass)'
-  SECRET_KEY: '(?:secret|token|api[_\-]?key|apikey|access[_\-]?key|accesskey|auth[_\-]?key|authkey|private[_\-]?key|privatekey|client[_\-]?secret|signing[_\-]?key|encryption[_\-]?key|master[_\-]?key|shared[_\-]?key|sas[_\-]?token|bearer|credential|subscription[_\-]?key|storage[_\-]?key|account[_\-]?key|license[_\-]?key|webhook[_\-]?(?:url|secret))'
+  SECRET_KEY: '(?:secret|token|api[_\-]?key|apikey|deploy[_\-]?key|(?:app|service|release|upload|automation|ssh)[_\-]?key|access[_\-]?key|accesskey|auth[_\-]?key|authkey|private[_\-]?key|privatekey|client[_\-]?secret|signing[_\-]?key|encryption[_\-]?key|master[_\-]?key|shared[_\-]?key|sas[_\-]?token|bearer|credential|subscription[_\-]?key|storage[_\-]?key|account[_\-]?key|license[_\-]?key|webhook[_\-]?(?:url|secret))'
   SECRET_KEY_REJECT: '(?:tokenizer|token_?(?:count|len|length|max|limit|type|url|endpoint|expir|ttl|lifetime|name|header|prefix|endpoint|uri|file|path|cache|refresh_?url)|secret_?(?:name|id|arn|ref|path|file|manager|version|store|provider|uri|dir|folder|key_?ref|type)|private_?key_?(?:file|path|id|name|ref|type|size|len)|key_?(?:vault|name|id|type|size|length|usage|pair|store|ring|word|board|code|press|down|up|map|set|space)|keyboard|monkey|turkey|hotkey|keyword|csrf|xsrf|antiforgery|nonce|public|tokenid|token_?id|accesskeyid|access_?key_?id|key_?id)'
   QV: '(?P<q>["''`])'
   USERKEY: '(?:user(?:name|id)?|uid|login|account|usr|principal|upn|bind(?:dn)?|admin)'
@@ -92,13 +92,13 @@ content_rules:
     severity: high
     category: credential
     confidence: 0.5
-    keywords: [pass, pwd, creds, credential]
+    keywords: [pass, pwd, creds, credential, "pw"]
     exts: [".txt", ".log", ".md", ".rtf", ".docx", ".doc", ".docm", ".xlsx", ".xls", ".xlsm", ".odt", ".ods", ".pptx", ".ppt", ".pdf", ".one", ".msg", ".eml", ".html", ".htm", ".csv", ""]
     group: val
     judge: password
     boost: [username, user name, login, admin, root, service account, domain, server, vpn, wifi, router, switch, firewall]
     regex: |-
-      (?i)\b(?P<key>pass(?:word|wd|phrase|code)?|pwd|creds?|credentials?)\b(?:\s+(?:is|was|will be|has been|=|:|->|=>)|\s*[:=\-])\s*(?:"|'|`)?(?P<val>[^\s"'`<>]{6,60})
+      (?i)\b(?P<key>pass(?:word|wd|phrase|code)?|pwd|pw|creds?|credentials?)\b(?:\s+(?:is|was|will be|has been|=|:|->|=>)|\s*[:=\-])\s*(?:"|'|`)?(?P<val>[^\s"'`<>]{6,60})
     tests:
       ext: .docx
       match:
@@ -109,6 +109,213 @@ content_rules:
         - 'The password is required for all users'
         - 'password must contain at least 8 characters'
         - 'Reset your password is easy'
+
+  - id: cred.short-pw-variable
+    name: "Password held in a short variable (pw / pword)"
+    severity: high
+    category: credential
+    confidence: 0.55
+    keywords: [pw, pword, pswrd]
+    group: val
+    judge: password
+    boost: [convertto-securestring, pscredential, credential, net use, connect, login, logon, join]
+    regex: |-
+      (?i)(?<![\w.])\$?(?P<key>pw|pword|pswrd|upw|dbpw|admpw|svcpw)[ \t]*(?::=|=>|[:=])[ \t]*@{QV}(?P<val>(?:(?!(?P=q))[^\r\n]){3,120})(?P=q)
+    hint: "Literal credential held in a variable and passed on to a credential object - rotate it."
+    tests:
+      ext: .ps1
+      match:
+        - "$pw = 'Zx9!kLm2pQ7w'"
+      nomatch:
+        - "$pw = Read-Host"
+        - "pw = '${PW}'"
+
+  - id: cred.password-prose-qualified
+    name: "Temporary / initial password written in free text"
+    severity: high
+    category: credential
+    confidence: 0.55
+    keywords: [password, passwd, pwd, passcode, "pw", pass]
+    exts: [".txt", ".log", ".md", ".rtf", ".docx", ".doc", ".docm", ".xlsx", ".xls", ".xlsm", ".odt", ".ods", ".pptx", ".ppt", ".pdf", ".one", ".msg", ".eml", ".html", ".htm", ".csv", ""]
+    group: val
+    judge: password
+    boost: [reset, helpdesk, ticket, user, account, onboarding, welcome, login]
+    regex: |-
+      (?i)(?:\b(?:temp(?:orary)?|initial|default|one[- ]time|first[- ]login|starter|reset|new|welcome)\s+(?:password|passwd|pwd|pw|passcode)\b[ \t]*(?:is|was|:|=|->|=>|set\s+to|to)?|\b(?:now\s+)?(?:has|have|had|using|uses)\s+(?:the\s+)?(?:password|passwd|pwd|pass)\b[ \t]*(?:of|is|:|=)?)[ \t]*(?:"|'|`)?(?P<val>[^\s"'`<>,;]{6,60})
+    tests:
+      ext: .txt
+      match:
+        - 'reset for jsmith -> new temp password Maple-Tiger43@'
+        - 'temp pw: Falcon-Delta57!'
+        - 'initial password is Welcome-Orion61$'
+      nomatch:
+        - 'Choose a new password that is longer than 12 characters'
+        - 'default password policy applies'
+        - 'new password confirmation'
+
+  - id: cred.password-for-system
+    name: "Password stated for a named system or account"
+    severity: high
+    category: credential
+    confidence: 0.55
+    keywords: [password, passwd, passcode]
+    exts: [".txt", ".log", ".md", ".rtf", ".docx", ".doc", ".docm", ".xlsx", ".xls", ".xlsm", ".odt", ".ods", ".pptx", ".ppt", ".pdf", ".one", ".msg", ".eml", ".html", ".htm", ".csv", ""]
+    group: val
+    judge: password
+    regex: |-
+      (?i)\b(?:password|passwd|passcode)\s+(?:for|of)\s+(?:the\s+)?[\w .\-/@\\]{1,40}?\s*(?:is|:|=)\s*(?:"|'|`)?(?P<val>[^\s"'`<>,;]{6,60})
+    tests:
+      ext: .docx
+      match:
+        - 'Default initial password for the helpdesk: Falcon-Delta57!'
+        - 'password of the service account is Cobalt-Maple62#'
+      nomatch:
+        - 'password for the account must be changed'
+        - 'password for users: required'
+
+  - id: cred.inline-password-pair
+    name: "Password key=value inside markup or a longer line"
+    severity: high
+    category: credential
+    confidence: 0.5
+    keywords: [password, passwd]
+    group: val
+    judge: password
+    not_exts: [".py", ".js", ".jsx", ".ts", ".tsx", ".java", ".cs", ".vb", ".go", ".rb", ".php", ".c", ".cc", ".cpp", ".h", ".hpp", ".kt", ".swift", ".rs", ".scala", ".pl", ".lua", ".groovy", ".m", ".mm", ".dart"]
+    key_reject: '@{PASS_KEY_REJECT}'
+    regex: |-
+      (?i)(?<![\w.])(?P<key>[a-z0-9_]{0,25}(?:password|passwd))[ \t]*=[ \t]*(?P<val>[^\s<>"'`;&|,()\[\]{}]{4,60}+)(?![(\w\[.])
+    tests:
+      ext: .xml
+      match:
+        - '<value>NetworkAccessPassword=Maple-Tiger43@</value>'
+      nomatch:
+        - '<value>NetworkAccessPassword=%PASSWORD%</value>'
+        - 'ldap_password=${LDAP_PASS}'
+
+  - id: cmd.http-client-basic-user
+    name: "Credentials passed to curl / wget / httpie"
+    severity: high
+    category: credential
+    confidence: 0.7
+    keywords: [curl, wget, http, xh]
+    group: val
+    judge: password
+    regex: |-
+      (?i)\b(?:curl|wget|https?|httpie|xh)\b[^\n]*?[ \t](?:-u|--user|--proxy-user|--http-user|--ftp-user)[ =]+@{QV}?(?P<user>[^\s:'"`]{1,64}):(?P<val>[^\s'"`]{3,100})
+    tests:
+      ext: .sh
+      match:
+        - 'curl -u svc_report:Maple-Tiger43@ https://reports.corp.local/api/export'
+        - 'curl --user "admin:Zx9kLm2pQ7w" https://x'
+      nomatch:
+        - 'curl -u admin:$PASS https://x'
+        - 'curl -u admin https://x'
+
+  - id: cred.dsn-userpass
+    name: "Credentials inside a driver DSN"
+    severity: high
+    category: credential
+    confidence: 0.65
+    keywords: ["@tcp(", "@unix(", "@cloudsql("]
+    group: val
+    judge: password
+    regex: |-
+      ["'`](?P<user>[\w.\-]{1,40}):(?P<val>[^\s"'`/:]{4,60}?)@(?:tcp|unix|cloudsql)\(
+    tests:
+      ext: .go
+      match:
+        - 'dsn := "app:Maple-Tiger43@@tcp(db01:3306)/orders"'
+      nomatch:
+        - 'dsn := "app:${DB_PASS}@tcp(db01:3306)/orders"'
+
+  - id: cmd.ldap-bind-password
+    name: "LDAP tool bind password on the command line"
+    severity: high
+    category: credential
+    confidence: 0.75
+    keywords: [ldapsearch, ldapmodify, ldapadd, ldapdelete, ldappasswd, ldapcompare]
+    group: val
+    judge: password
+    regex: |-
+      (?i)\bldap(?:search|modify|add|delete|passwd|compare|modrdn)\b[^\n]*?[ \t]-[wW][ \t]*@{QV}?(?P<val>[^\s'"`]{3,100})
+    tests:
+      ext: .sh
+      match:
+        - "ldapsearch -x -H ldap://dc01 -D 'CN=svc,DC=corp' -w 'Zx9kLm2pQ7w' -b DC=corp"
+      nomatch:
+        - 'ldapsearch -x -H ldap://dc01 -W -D cn=svc'
+
+  - id: cmd.password-piped-to-stdin
+    name: "Secret fed to a login command on stdin"
+    severity: high
+    category: credential
+    confidence: 0.7
+    keywords: [stdin, "sudo -s", kinit, "docker login", "<<<"]
+    group: [val, val2]
+    judge: password
+    regex: |-
+      (?i)(?:(?:echo|printf)[ \t]+(?:-n[ \t]+)?@{QV}?(?P<val>[^\s'"`|]{6,120})@{QV}?[ \t]*\|[ \t]*(?:[^\n|]*?(?:--password-stdin|--passwd-on-stdin|--stdin|sudo[ \t]+-S|kinit|smbpasswd|chpasswd)\b)|(?:--password-stdin|--passwd-on-stdin|--stdin)\b[^\n]*?<<<[ \t]*@{QV}?(?P<val2>[^\s'"`]{6,120}))
+    tests:
+      ext: .sh
+      match:
+        - "echo Zx9kLm2pQ7wRt3 | docker login -u ci --password-stdin"
+        - "openconnect --user=jdoe --passwd-on-stdin vpn.corp <<< 'Zx9kLm2pQ7w'"
+      nomatch:
+        - 'echo $PASSWORD | docker login --password-stdin'
+        - 'docker login --password-stdin < pass.txt'
+
+  - id: tok.telegram-bot
+    name: "Telegram bot token"
+    severity: high
+    category: token
+    confidence: 0.8
+    keywords: [":aa"]
+    group: val
+    entropy: 3.5
+    regex: |-
+      (?<![\w:])(?P<val>\d{8,10}:AA[\w\-]{33})(?![\w\-])
+    tests:
+      ext: .py
+      match:
+        - "BOT = '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw0'"
+      nomatch:
+        - "ts = '123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'"
+
+  - id: tok.docker-pat
+    name: "Docker Hub personal access token"
+    severity: high
+    category: token
+    confidence: 0.9
+    keywords: [dckr_pat_]
+    group: val
+    entropy: 3.5
+    regex: |-
+      \b(?P<val>dckr_pat_[\w\-]{27,40})(?![\w\-])
+    # No positive example on purpose: any realistic literal is indistinguishable from a real token to
+    # secret scanners. The positive case is covered by bench/make_holdout.py, which generates one at run time.
+    tests:
+      ext: .sh
+      match: []
+      nomatch:
+        - 'docker login with a dckr_pat_ style token'
+
+  - id: tok.hashicorp-vault
+    name: "HashiCorp Vault token"
+    severity: critical
+    category: token
+    confidence: 0.85
+    keywords: [hvs., hvb., hvr.]
+    group: val
+    entropy: 3.5
+    regex: |-
+      \b(?P<val>hv[sbr]\.[\w\-]{24,120})(?![\w\-])
+    tests:
+      ext: .sh
+      match:
+        - 'export VAULT_TOKEN=hvs.CAESIJ8Zx9kLm2pQ7wRt3Vb8Nc5Yd1HjF6sAeUoPq'
+      nomatch:
+        - 'see hvs.docs for details'
 
   - id: cred.xml-password-element
     name: "Password in XML element"
@@ -215,7 +422,7 @@ content_rules:
     severity: high
     category: token
     confidence: 0.55
-    keywords: [secret, token, apikey, api_key, api-key, access_key, access-key, accesskey, auth_key, authkey, private_key, privatekey, client_secret, signing_key, encryption_key, master_key, shared_key, sas, bearer, credential, subscription_key, storage_key, account_key, license_key, webhook]
+    keywords: [secret, token, deploy_key, deploy-key, deploykey, app_key, appkey, service_key, release_key, upload_key, ssh_key, automation_key, apikey, api_key, api-key, access_key, access-key, accesskey, auth_key, authkey, private_key, privatekey, client_secret, signing_key, encryption_key, master_key, shared_key, sas, bearer, credential, subscription_key, storage_key, account_key, license_key, webhook]
     group: val
     judge: token
     entropy: 3.2
@@ -295,6 +502,7 @@ content_rules:
     keywords: ["-password", "-pass ", "-pwd", "-pw ", "-newpassword", "-secret", "-clientsecret", "-apikey", "-accesskey", "-token", "-accesstoken", "-sastoken", "-storageaccountkey", "-accountkey", "-psk", "-sharedkey"]
     group: [qv, uv]
     judge: password
+    not_exts: [".py", ".js", ".jsx", ".ts", ".tsx", ".java", ".cs", ".vb", ".go", ".rb", ".php", ".c", ".cc", ".cpp", ".h", ".hpp", ".kt", ".swift", ".rs", ".scala", ".pl", ".lua", ".groovy", ".m", ".mm", ".dart"]
     regex: |-
       (?i)(?<![\w])-(?P<key>password|pass|pwd|pw|newpassword|oldpassword|clientsecret|secret|apikey|accesskey|secretaccesskey|token|accesstoken|sastoken|storageaccountkey|accountkey|psk|sharedkey)[ \t]+(?:(?P<q>["'])(?P<qv>(?:(?!(?P=q))[^\r\n]){3,100})(?P=q)|(?P<uv>[^\s"'$\-(@\[`][^\s"'`;|&)]{2,100}))
     tests:
@@ -400,7 +608,7 @@ content_rules:
     judge: password
     exts: [".cs", ".vb", ".java", ".py", ".js", ".ts", ".php", ".rb", ".ps1", ".psm1", ".vbs", ".go", ".groovy", ".kt", ".pl", ".aspx", ".asp", ".jsp", ".ashx", ".cshtml", ".txt", ".bak", ".old"]
     regex: |-
-      (?i)(?:NetworkCredential\(\s*(?:["'][^"']*["']|\w+)\s*,\s*["'](?P<val>[^"'\r\n]{3,100})["']|PSCredential\(\s*["'][^"']+["']\s*,\s*["'](?P<v2>[^"'\r\n]{3,100})["']|getConnection\(\s*["'][^"']+["']\s*,\s*["'][^"']*["']\s*,\s*["'](?P<v3>[^"'\r\n]{3,100})["']|\bauth\s*=\s*\(\s*["'][^"']+["']\s*,\s*["'](?P<v4>[^"'\r\n]{3,100})["']\s*\)|\.(?:login|logon|connect|authenticate|bind|simple_bind_s|LogonUser)\(\s*["'][^"'\r\n]*["']\s*,\s*["'](?P<v5>[^"'\r\n]{3,100})["']|(?:define|putenv|setenv|setProperty|put|set)\(\s*["'][\w.\-]*@{PASS}[\w.\-]*["']\s*,\s*["'](?P<v6>[^"'\r\n]{3,100})["']|\bset(?:User)?Password\(\s*["'](?P<v7>[^"'\r\n]{3,100})["'])
+      (?i)(?:NetworkCredential\(\s*(?:["'][^"']*["']|\w+)\s*,\s*["'](?P<val>[^"'\r\n]{3,100})["']|PSCredential\(\s*["'][^"']+["']\s*,\s*["'](?P<v2>[^"'\r\n]{3,100})["']|getConnection\(\s*["'][^"']+["']\s*,\s*["'][^"']*["']\s*,\s*["'](?P<v3>[^"'\r\n]{3,100})["']|\bauth\s*=\s*\(\s*["'][^"']+["']\s*,\s*["'](?P<v4>[^"'\r\n]{3,100})["']\s*\)|\.(?:login|logon|authenticate|bind|simple_bind_s|LogonUser)\(\s*["'][^"'\r\n]*["']\s*,\s*["'](?P<v5>[^"'\r\n]{3,100})["']|(?:define|putenv|setenv|setProperty|put|set)\(\s*["'][\w.\-]*@{PASS}[\w.\-]*["']\s*,\s*["'](?P<v6>[^"'\r\n]{3,100})["']|\bset(?:User)?Password\(\s*["'](?P<v7>[^"'\r\n]{3,100})["'])
     tests:
       ext: .cs
       match:
@@ -575,6 +783,7 @@ content_rules:
     group: 0
     regex: |-
       -----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----
+    allow_match_regexes: ['(?i)\bb?["''`]-----BEGIN [A-Z ]+-----["''`]', '(?i)(?:startswith|endswith|\.find|\.index|re\.compile|in\s+line|==)\s*\(?\s*b?["'']-----BEGIN']
     tests:
       ext: .txt
       match:
@@ -787,7 +996,7 @@ content_rules:
     group: val
     judge: password
     regex: |-
-      (?im)^\s*(?:enable\s+(?:password|secret)|username\s+\S+(?:\s+privilege\s+\d+)?\s+(?:password|secret)|password|snmp-server\s+host\s+\S+\s+(?:version\s+\S+\s+)?|key-string|set\s+(?:password|passwd))\s+(?:0\s+)?(?P<val>(?!7\s|5\s|8\s|9\s)[^\s]{3,64})\s*$
+      (?im)^\s*(?:enable\s+(?:password|secret)|username\s+\S+(?:\s+privilege\s+\d+)?\s+(?:password|secret)|password|snmp-server\s+host\s+\S+\s+(?:version\s+\S+\s+)?|key-string|set\s+(?:password|passwd))\s+(?:0\s+)?(?P<val>(?!7\s|5\s|8\s|9\s)(?!(?:var)?n?char\b|n?text\b|binary\b|varbinary\b|int(?:eger)?\b|string\b|blob\b|not\b|null\b|default\b)[^\s,;()]{3,64})\s*$
     tests:
       ext: .cfg
       match:

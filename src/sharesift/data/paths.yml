@@ -28,6 +28,9 @@ scan_policy:
   text_exts: [".txt", ".log", ".ini", ".inf", ".cfg", ".conf", ".config", ".cnf", ".properties", ".prop", ".env", ".envrc", ".yml", ".yaml", ".json", ".json5", ".xml", ".toml", ".csv", ".tsv", ".md", ".rst", ".sql", ".sh", ".bash", ".zsh", ".ksh", ".csh", ".bat", ".cmd", ".ps1", ".psm1", ".psd1", ".ps1xml", ".vbs", ".vbe", ".wsf", ".wsc", ".hta", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".py", ".rb", ".pl", ".pm", ".php", ".phtml", ".inc", ".java", ".kt", ".scala", ".groovy", ".gradle", ".cs", ".vb", ".aspx", ".ascx", ".ashx", ".asmx", ".asp", ".cshtml", ".razor", ".jsp", ".cfm", ".go", ".rs", ".c", ".h", ".cpp", ".hpp", ".swift", ".m", ".lua", ".r", ".tf", ".tfvars", ".tfstate", ".hcl", ".bicep", ".pp", ".erb", ".j2", ".tpl", ".tmpl", ".ldif", ".reg", ".rdp", ".rdg", ".rdcman", ".ovpn", ".pem", ".key", ".crt", ".cer", ".pub", ".ppk", ".asc", ".gpg.txt", ".keytab.txt", ".htpasswd", ".htaccess", ".netrc", ".npmrc", ".pypirc", ".pgpass", ".my", ".mycnf", ".bash_history", ".history", ".sqlite.sql", ".dist", ".sample", ".example", ".template", ".bak", ".old", ".orig", ".save", ".swp.txt", ".eml", ".mht", ".mhtml", ".html", ".htm", ".rtf", ".url", ".webloc", ".service", ".plist", ".gitignore", ".gitconfig", ".git-credentials", ".dockerfile", ".compose", ".csproj", ".vbproj", ".sln", ".pubxml", ".targets", ".props", ".nuspec", ".cscfg", ".csdef", ".rsp", ".answer", ".unattend", ".sif", ".vnc", ".lic", ".ica", ".dsn", ".udl", ".kdb.txt", ".mdt", ".wcx", ".sitemanager", ".lst", ".list", ".bookmarks"]
   # no extension: sniff the first bytes and scan if it looks like text
   scan_extless: true
+  # unknown extensions (.http, .nacha, .psk ...): sniff up to this size and scan if the bytes are text
+  scan_unknown_ext: true
+  unknown_ext_max_size: 262144
   # zip-container office docs and friends: unzipped, XML text pulled out
   doc_exts: [".docx", ".docm", ".dotx", ".xlsx", ".xlsm", ".xltx", ".pptx", ".pptm", ".odt", ".ods", ".odp", ".one", ".vsdx"]
   # legacy OLE2 / pdf: printable-strings extraction
@@ -435,6 +438,7 @@ path_rules:
     confidence: medium
     category: config
     names: ['^\.env(?:\.[\w\-]+)?$', '^[\w\-]+\.env$', '^env(?:ironment)?\.(?:txt|sh|ps1|bat|ya?ml|json|local|prod\w*|production|staging)$', '^\.envrc$', '^\.flaskenv$']
+    not_path: '\.(?:example|sample|template|dist|default|tmpl)$'
     action: flag+scan
     priority: 0
   - id: file.rc-credentials
@@ -508,7 +512,8 @@ path_rules:
     severity: high
     confidence: medium
     category: credential
-    names: ['^(?:passwords?|passwds?|pass(?:es)?|pwds?|creds?|credentials?|logins?|accounts?|secrets?|keys?|tokens?|api[_\- ]?keys?|usernames?[_\- ]?(?:and|&)?[_\- ]?passwords?)(?:[_\- .]?(?:list|file|backup|old|new|final|v?\d+|copy|export|dump|all|master|admin|server|domain|network|it|service|prod|dev|test|cheat[_ ]?sheet|sheet|database|db|vpn|wifi|wireless|router|switch|firewall))*\.(?:txt|doc|docx|xls|xlsx|xlsm|csv|json|xml|ya?ml|ini|conf|cfg|md|rtf|odt|ods|pdf|one|zip|kdbx|html?|log|bak|old)$']
+    names: ['^(?:passwords?|passwds?|pass(?:es)?|pwds?|creds?|credentials?|secrets?|keys?|tokens?|api[_\- ]?keys?|usernames?[_\- ]?(?:and|&)?[_\- ]?passwords?)(?:[_\- .]?(?:list|file|backup|old|new|final|v?\d+|copy|export|dump|all|master|admin|server|domain|network|it|service|prod|dev|test|cheat[_ ]?sheet|sheet|database|db|vpn|wifi|wireless|router|switch|firewall))*\.(?:txt|doc|docx|xls|xlsx|xlsm|csv|json|xml|ya?ml|ini|conf|cfg|md|rtf|odt|ods|pdf|one|zip|kdbx|html?|log|bak|old)$']
+    not_path: '(?i)(?:policy|policies|training|awareness|guideline|procedure)'
     action: flag+scan
     priority: 0
     hint: "Exact \"passwords.xlsx\"-style names are almost always the real thing."
@@ -518,8 +523,46 @@ path_rules:
     confidence: low
     category: credential
     names: ['(?:passw(?:or)?d|passwd|credential|\bcreds?\b|secret|private[_\- ]?key|api[_\- ]?key|thycotic|cyberark|keepass|lastpass|bitwarden|service[_\- ]?account|break[_\- ]?glass|emergency[_\- ]?access)']
+    not_path: '(?i)(?:policy|policies|training|awareness|guideline|standard|procedure|how[_\- ]?to|faq|reset[_\- ]?(?:guide|instructions)|[\\/]docs?[\\/]|\.(?:cs|java|py|js|jsx|ts|tsx|go|rb|kt|c|cc|cpp|h|hpp|rs|swift|vb|php)$)'
     action: flag+scan
     priority: 1
+  # ---------------------------------------------------------------- finance / payroll / crypto
+  - id: file.payroll-banking-docs
+    name: "Payroll, banking or tax-filing document"
+    severity: medium
+    confidence: low
+    category: financial
+    names: ['(?:payroll|pay[_\- ]?(?:run|roll|slip|stub)|direct[_\- ]?deposit|\bach\b|nacha|wire[_\- ]?(?:instruction|transfer|detail|request)|bank[_\- ]?(?:statement|detail|account|info|reconcil)|salar(?:y|ies)|compensation[_\- ]?(?:plan|review|data)|\bw-?2\b|\bw-?9\b|\b1099\b|tax[_\- ]?(?:id|return|filing|doc)s?|\bein\b|\bssn\b|social[_\- ]?security|merchant[_\- ]?statement|credit[_\- ]?card[_\- ]?(?:list|number|data|export)|card[_\- ]?(?:holder|data|dump)|pci)']
+    action: flag+scan
+    priority: 1
+    hint: "Finance / HR export: contents usually carry account, tax or salary data."
+  - id: file.crypto-wallet
+    name: "Crypto wallet or recovery material"
+    severity: high
+    confidence: medium
+    category: financial
+    exts: [".wallet", ".keystore"]
+    names: ['^wallet\.dat$', '^UTC--\d{4}-\d{2}-\d{2}T[\d\-.]+Z--[0-9a-f]{40}$', '(?:seed[_\- ]?phrase|recovery[_\- ]?phrase|mnemonic|wallet[_\- ]?(?:backup|seed|key)|backup[_\- ]?codes?|bitcoin|metamask|electrum)']
+    action: flag+scan
+    priority: 0
+    hint: "Wallet files and seed backups give direct control of funds."
+  - id: file.confidential-business
+    name: "Board / M&A / insider material"
+    severity: low
+    confidence: low
+    category: financial
+    names: ['(?:board[_\- ]?(?:pack|deck|minutes|paper|confidential)|m&a|m_a_|due[_\- ]?diligence|term[_\- ]?sheet|earnings[_\- ]?(?:draft|release|call)|mnpi|insider|merger|acquisition[_\- ]?(?:target|plan)|confidential)']
+    action: flag+scan
+    priority: 2
+  - id: file.psk-ipsec
+    name: "VPN pre-shared key / IPsec secrets"
+    severity: high
+    confidence: medium
+    category: credential
+    exts: [".psk"]
+    names: ['^ipsec\.secrets$', '^pre[_\-]?shared[\w\-.]*$', '^psk[\w\-.]*$', '^racoon\.conf$', '^wpa_supplicant\.conf$', '^openvpn[\w\-.]*\.(?:key|pass|auth)$']
+    action: flag+scan
+    priority: 0
   - id: file.runbook-docs
     name: "Operational documentation (runbook / as-built / handover)"
     severity: low
@@ -636,7 +679,7 @@ path_rules:
     severity: high
     confidence: medium
     category: database
-    exts: [".sql", ".sqldump", ".mysqldump"]
+    exts: [".sqldump", ".mysqldump"]
     names: ['(?:dump|backup|export|full)[\w\-.]*\.sql$']
     action: flag+scan
     priority: 1

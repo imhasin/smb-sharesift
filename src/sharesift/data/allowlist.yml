@@ -140,6 +140,15 @@ allowlist:
     - "default"
     - "test"
     - "test123"
+    - "test1234"
+    - "test12345"
+    - "testtest"
+    - "testpass"
+    - "testpassword"
+    - "password12"
+    - "password01"
+    - "welcome01"
+    - "passw0rd1"
     - "guest"
     - "secret"
     - "secret123"
@@ -167,10 +176,12 @@ allowlist:
     # documentation, samples, tests and vendored code carry lots of fake secrets
     - '[\\/](?:tests?|testing|specs?|__tests__|testdata|fixtures?|samples?|examples?|demos?|mocks?|stubs?)[\\/]'
     - '[\\/](?:docs?|documentation|manuals?|help|tutorials?|man|javadoc|apidocs)[\\/]'
-    - '[\\/](?:node_modules|bower_components|site-packages|vendor|third[_\- ]?party|3rdparty|packages|\.nuget|\.m2|\.gradle|wwwroot[\\/]lib)[\\/]'
+    - '[\\/](?:node_modules|bower_components|site-packages|dist-packages|vendor|third[_\- ]?party|3rdparty|packages|\.nuget|\.m2|\.gradle|wwwroot[\\/]lib)[\\/]'
     - '[\\/]windows[\\/](?:winsxs|servicing|installer|assembly|microsoft\.net|system32|syswow64)[\\/]'
     - '\.(?:sample|example|template|dist|default|tmpl|skel|orig)$'
     - '(?:^|[\\/])(?:readme|license|licence|changelog|contributing|notice)(?:\.[a-z]+)?$'
+    - '(?:^|[\\/])(?:test_[^\\/]*|[^\\/]*_tests?\.\w+|[^\\/]*\.(?:test|spec)\.\w+|[^\\/]*Tests?\.(?:cs|java|kt|py|js|ts))$'
+    - '[\\/][\w.\-]+\.(?:dist|egg)-info[\\/]'
     - '\.min\.(?:js|css)$'
     - '\.(?:d\.ts|map)$'
   high_signal_paths:

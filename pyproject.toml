@@ -27,7 +27,7 @@ sharesift = "sharesift.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-sharesift = ["data/*.yml"]
+sharesift = ["data/*.yml", "data/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

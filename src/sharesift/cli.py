@@ -18,6 +18,7 @@ from .report import Sink, write_reports
 from .rules import RuleError, load_ruleset
 from .scanner import ScanOptions, Scanner
 from .selftest import run_selftests
+from .discover import DiscoveryError, ImpacketLdap, discover as ldap_discover
 from .targets import load_targets
 
 EPILOG = """\
@@ -25,6 +26,7 @@ examples:
   sharesift -t fs01.corp.local -u jdoe -d corp.local
   sharesift -t 10.10.0.0/24 -u jdoe -d corp.local -p 'Summer2024!' --mode deep -o audit-q4
   sharesift -T hosts.txt -u svc_audit -d corp.local -H 8846f7eaee8fb117ad06bdd830b7586c
+  sharesift --discover -u jdoe -d corp.local --os-filter Server   # every enabled server in the domain (LDAP), all their shares
   sharesift --local ./mounted-share --reveal          # rescan loot / a mounted share
   sharesift --check-rules                             # run every rule's built-in tests
 """
@@ -39,6 +41,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     g = p.add_argument_group("targets")
     g.add_argument("-t", "--target", action="append", default=[], metavar="HOST|CIDR|RANGE|FILE", help="host, hostname, CIDR (10.0.0.0/24), range (10.0.0.1-50) or a file of those; repeatable / comma-separated")
+    g.add_argument("--discover", action="store_true", help="find every enabled computer account in the domain over LDAP (same credentials) and scan all their shares; combines with -t")
+    g.add_argument("--discover-only", action="store_true", help="LDAP discovery only: write the host list to <output>/hosts.txt and exit without scanning")
+    g.add_argument("--dc", metavar="HOST", help="domain controller for LDAP discovery (default: --dc-ip, else the domain name)")
+    g.add_argument("--base-dn", metavar="DN", help="search base for discovery (default: derived from -d, e.g. DC=corp,DC=local)")
+    g.add_argument("--stale-days", type=int, default=90, metavar="N", help="discovery: skip computers that have not logged on for N days, 0 keeps all (default 90)")
+    g.add_argument("--os-filter", metavar="REGEX", help="discovery: only computers whose operatingSystem matches, e.g. 'Server' or 'Windows 1[01]'")
+    g.add_argument("--exclude-host", metavar="REGEX", help="discovery: drop hosts whose name matches, e.g. '^(print|ap)-'")
+    g.add_argument("--ldap-scheme", choices=["auto", "ldaps", "ldap"], default="auto", help="discovery transport: auto tries LDAPS then LDAP (default)")
     g.add_argument("-T", "--targets-file", action="append", default=[], metavar="FILE", help="file with one target per line (# comments allowed)")
     g.add_argument("--local", metavar="DIR", help="scan a local directory instead of SMB (mounted share, collected loot)")
 
@@ -114,6 +124,26 @@ def _split_user(u: str, domain: str):
     return u, ("" if domain == "." else domain)
 
 
+def _run_discovery(args, creds: Credentials):
+    """LDAP computer discovery; prints a one-line summary, returns the host list or None on failure."""
+    if not (creds.domain or args.base_dn):
+        print("--discover needs the domain: -d corp.local (or --base-dn)", file=sys.stderr)
+        return None
+    dc = args.dc or args.dc_ip or creds.domain
+    note = lambda m: print(f"[discover] {m}", file=sys.stderr)  # noqa: E731
+    src = ImpacketLdap(dc, creds.domain, creds.username, creds.password, creds.lmhash, creds.nthash, creds.kerberos,
+                       creds.aes_key, args.base_dn or "", args.ldap_scheme, args.timeout, note)
+    note(f"querying {dc} for enabled computer accounts ...")
+    try:
+        comps = ldap_discover(src, creds.domain, stale_days=args.stale_days, os_filter=args.os_filter, exclude=args.exclude_host)
+    except DiscoveryError as e:
+        print(f"discovery failed: {e}", file=sys.stderr)
+        return None
+    dcs = sum(c.is_dc for c in comps)
+    note(f"{len(comps)} computers to scan ({dcs} domain controllers; stale > {args.stale_days or 'never'} days dropped)")
+    return [c.host for c in comps]
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     load_kwargs = dict(
@@ -154,8 +184,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         hosts = ["local"]
     else:
         hosts = load_targets(args.target, args.targets_file)
-        if not hosts:
-            print("no targets: give -t/--target, -T/--targets-file or --local DIR (see --help)", file=sys.stderr)
+        want_discovery = args.discover or args.discover_only
+        if not hosts and not want_discovery:
+            print("no targets: give -t/--target, -T/--targets-file, --discover or --local DIR (see --help)", file=sys.stderr)
             return 2
         if not args.username:
             print("-u/--username is required for SMB scans", file=sys.stderr)
@@ -172,10 +203,26 @@ def main(argv: Optional[List[str]] = None) -> int:
                 return 2
             pw = getpass.getpass(f"Password for {domain + chr(92) if domain else ''}{user}: ")
         creds = Credentials(user, domain, pw or "", lm, nt, args.kerberos, args.aes_key, args.dc_ip)
+        if want_discovery:
+            found = _run_discovery(args, creds)
+            if found is None:
+                return 2
+            known = set(hosts)
+            hosts += [h for h in found if h not in known]
+            if args.discover_only:
+                outdir = args.output or time.strftime("sharesift-%Y%m%d-%H%M%S")
+                os.makedirs(outdir, exist_ok=True)
+                with open(os.path.join(outdir, "hosts.txt"), "w", encoding="utf-8") as fh:
+                    fh.write("\n".join(found) + "\n")
+                print(f"{len(found)} computers -> {os.path.join(outdir, 'hosts.txt')} (scan them later with -T)", file=sys.stderr)
+                return 0
 
     fmts = tuple(x.strip() for x in args.format.split(",") if x.strip())
     outdir = args.output or time.strftime("sharesift-%Y%m%d-%H%M%S")
     sink = Sink(outdir)
+    if not args.local and hosts:
+        with open(os.path.join(outdir, "hosts.txt"), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(hosts) + "\n")
     stats = Stats()
     ui = UI(stats, quiet=args.quiet, color=False if args.no_color else None, verbose=args.verbose)
     eopts = EngineOptions(mode=args.mode, reveal=args.reveal, max_size=_parse_size(args.max_size), scan_binaries=args.scan_binaries, pii=not args.no_pii)

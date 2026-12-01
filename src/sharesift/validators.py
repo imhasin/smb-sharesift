@@ -411,6 +411,102 @@ def iban(secret: str, match: str) -> Verdict:
     return OK if int(num) % 97 == 1 else DROP
 
 
+@validator("aba_routing")
+def aba_routing(secret: str, match: str) -> Verdict:
+    """US ABA routing transit number: 3-7-1 weighted checksum and a real Federal Reserve prefix."""
+    d = re.sub(r"\D", "", secret)
+    if len(d) != 9:
+        return DROP
+    n = [int(c) for c in d]
+    if (3 * (n[0] + n[3] + n[6]) + 7 * (n[1] + n[4] + n[7]) + (n[2] + n[5] + n[8])) % 10 != 0:
+        return DROP
+    p = int(d[:2])
+    if not (p <= 12 or 21 <= p <= 32 or 61 <= p <= 72 or p == 80):
+        return DROP
+    if len(set(d)) <= 2:
+        return DROP
+    return OK
+
+
+_B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+
+def _b58check(s: str) -> Optional[bytes]:
+    n = 0
+    for c in s:
+        i = _B58.find(c)
+        if i < 0:
+            return None
+        n = n * 58 + i
+    raw = n.to_bytes((n.bit_length() + 7) // 8, "big")
+    raw = b"\x00" * (len(s) - len(s.lstrip("1"))) + raw
+    if len(raw) < 5:
+        return None
+    import hashlib
+
+    if hashlib.sha256(hashlib.sha256(raw[:-4]).digest()).digest()[:4] != raw[-4:]:
+        return None
+    return raw[:-4]
+
+
+@validator("btc_wif")
+def btc_wif(secret: str, match: str) -> Verdict:
+    """Bitcoin wallet-import-format private key: base58check, version 0x80, 32 or 33 payload bytes."""
+    raw = _b58check(secret)
+    if raw is None or raw[0] != 0x80 or len(raw) not in (33, 34):
+        return DROP
+    return OK
+
+
+_BIP39: Optional[set] = None
+
+
+def _bip39_words() -> set:
+    global _BIP39
+    if _BIP39 is None:
+        import importlib.resources as ir
+
+        try:
+            _BIP39 = set(ir.files("sharesift").joinpath("data/bip39_english.txt").read_text().split())
+        except Exception:
+            _BIP39 = set()
+    return _BIP39
+
+
+@validator("bip39_phrase")
+def bip39_phrase(secret: str, match: str) -> Verdict:
+    """12/15/18/21/24 consecutive BIP-39 words that are not one word repeated."""
+    words = secret.lower().split()
+    wl = _bip39_words()
+    if len(words) not in (12, 15, 18, 21, 24) or not wl or any(w not in wl for w in words):
+        return DROP
+    if len(set(words)) < len(words) // 2:
+        return DROP
+    return OK
+
+
+@validator("credit_card_track")
+def credit_card_track(secret: str, match: str) -> Verdict:
+    d = re.sub(r"\D", "", secret)
+    return Verdict(conf=0.1) if 13 <= len(d) <= 19 and luhn(d) else DROP
+
+
+@validator("xprv")
+def xprv(secret: str, match: str) -> Verdict:
+    raw = _b58check(secret)
+    return OK if raw is not None and len(raw) == 78 else DROP
+
+
+@validator("us_ein")
+def us_ein(secret: str, match: str) -> Verdict:
+    """EIN: two-digit prefix must be an IRS-assigned campus prefix."""
+    d = re.sub(r"\D", "", secret)
+    if len(d) != 9 or len(set(d)) <= 2:
+        return DROP
+    bad = {7, 8, 9, 17, 18, 19, 28, 29, 49, 69, 70, 78, 79, 89, 96, 97}
+    return DROP if int(d[:2]) in bad or int(d[:2]) == 0 else OK
+
+
 @validator("uk_nino")
 def uk_nino(secret: str, match: str) -> Verdict:
     s = re.sub(r"\s", "", secret).upper()

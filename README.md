@@ -46,7 +46,7 @@ was verified with pipx (see [Packaging notes](#packaging-notes)).
 From a local clone:
 
 ```bash
-git clone https://github.com/imhasin/smb-sharesift.git && cd sharesift
+git clone https://github.com/imhasin/smb-sharesift.git && cd smb-sharesift
 pipx install .          # or: pip install -e '.[dev]' for development
 ```
 
@@ -133,6 +133,14 @@ sensitive.
 | Option | Default | Purpose |
 |---|---|---|
 | `-t, --target` | | host, hostname, CIDR, `a.b.c.1-50` range, file, or comma list; repeatable |
+| `--discover` | off | find **every enabled computer in the domain** over LDAP (same credentials) and scan all their shares; combines with `-t` |
+| `--discover-only` | off | LDAP discovery only: write `<output>/hosts.txt` and exit |
+| `--dc HOST` | `--dc-ip`, else the domain | domain controller for LDAP discovery |
+| `--base-dn DN` | from `-d` | search base, e.g. `DC=corp,DC=local` |
+| `--stale-days N` | 90 | discovery: skip computers that have not logged on for N days (0 keeps all) |
+| `--os-filter REGEX` | | discovery: only matching `operatingSystem`, e.g. `Server` |
+| `--exclude-host REGEX` | | discovery: drop matching hosts |
+| `--ldap-scheme` | auto | `auto` (LDAPS, then LDAP+signing) / `ldaps` / `ldap` |
 | `-T, --targets-file` | | file of targets, one per line, `#` comments |
 | `--local DIR` | | scan a local directory with the same engine (mounted share, loot) |
 | `-u, --username` | | account; also `DOMAIN\user` or `user@domain` |
@@ -180,6 +188,7 @@ sensitive.
 | First pass over an unknown estate, want results fast | defaults, or `--mode quick` (names + high-value files only: SYSVOL scripts, configs, key/vault files) |
 | Thorough audit of a few important servers | `--mode deep` (also unknown file types, binary strings, free-floating entropy); add `--scan-binaries` if installers/dumps live there |
 | Fragile or monitored file server | lower `--per-host 2 --threads 4`, add `--delay 0.05`, set `--max-time`, and keep `--mode quick` |
+| Audit everything the account can reach in the domain | `--discover -u jdoe -d corp.local`; add `--os-filter Server` to skip workstations, `--discover-only` to review the host list first |
 | Only care about AD plumbing | `--share SYSVOL --share NETLOGON` |
 | Too noisy | raise `--min-severity medium` or `--min-confidence 0.6`; `--disable-rule 'pii.*'` / `--no-pii` if you don't care about cards/SSNs |
 | Want to see every weak-looking hit | `--min-severity info --min-confidence 0` |
@@ -195,7 +204,7 @@ sensitive.
 
 Per file, three stages, cheapest first:
 
-**1. Name / extension / path classifiers** (`data/paths.yml`, 71 rules, no I/O).
+**1. Name / extension / path classifiers** (`data/paths.yml`, 75 rules, no I/O).
 KeePass and other vault files, NTDS.dit and registry hives (confirmed by magic
 bytes, so a text file called `system` isn't a hive), PKCS#12 bundles (it tries
 the *empty password* and upgrades a hit to critical), SSH/PuTTY keys, Kerberos
@@ -203,12 +212,13 @@ caches, cloud CLI credential dirs, `unattend.xml`/`CustomSettings.ini`/SCCM
 task-sequence variables, GPP XML under SYSVOL, mRemoteNG/RDCMan/WinSCP/FileZilla
 session stores, `.env`, shell history, `terraform.tfstate`, Jenkins credential
 stores, network-device configs, backups, VM disks, memory dumps, `.git`
-directories, and `passwords.xlsx`-style names. A rule can **flag** a file by
+directories, payroll / direct-deposit / bank-statement / W-2 / wallet-backup
+names, and `passwords.xlsx`-style names. A rule can **flag** a file by
 name alone, **scan** its content, or both, and sets a **priority** so the queue
 reads credential stores before ordinary documents.
 
-**2. Content rules** (`data/content.yml` + `data/pii.yml` = 59 curated +
-`data/vendor_gitleaks.yml` 219 imported = 278). Each rule is data:
+**2. Content rules** (`data/content.yml` + `data/pii.yml` = 87 curated +
+`data/vendor_gitleaks.yml` 219 imported = 306). Each rule is data:
 
 ```yaml
 - id: cred.connection-string-password
@@ -238,8 +248,19 @@ key IDs, Azure storage/SAS/Service Bus, Docker `auth`, `.npmrc`, kubeconfig,
 Bearer/Basic headers, JWTs parsed for `alg`/expiry); hashes and dumps (NTLM
 `secretsdump` format, NetNTLMv1/v2 captures, Kerberoast/AS-REP/DCC2, Unix
 crypt/bcrypt, htpasswd, MSSQL/MySQL/LDAP hashes - reported once with a match
-count); credential lists (`email:password` files); PII with validation (Luhn +
-issuer prefix for cards, IBAN mod-97, SSN issuance rules, UK NINO). The 219
+count); credential lists (`email:password` files); passwords written in prose
+("temp password is ...", "Login: x / Pw: y", "password for the helpdesk: ..."),
+`curl -u`, `ldapsearch -w`, `echo pw | docker login --password-stdin`, driver
+DSNs; **financial and PII data with validation** - cards (Luhn + issuer prefix,
+track data, CVV next to a PAN), IBAN mod-97, SWIFT/BIC and MT103 messages, US
+routing numbers (ABA checksum + Fed prefix, labelled or in a table whose header
+says so), bank account numbers in a banking context, NACHA/ACH batch files,
+SSN issuance rules, EINs (IRS prefix check), UK NINO, passport MRZ, salary
+figures next to employee data, MNPI/insider-information markers, and crypto
+material (checksum-valid BIP-39 recovery phrases, Bitcoin WIF keys, `xprv`
+keys, Ethereum private keys). Bare 9-digit numbers are never reported on their
+own: the context-gated rules (`require:`) need a banking/tax word nearby or in
+the file header. The 219
 imported provider rules (AWS, GCP, GitHub, GitLab, Slack, Stripe, OpenAI,
 Anthropic, Hugging Face, Twilio, SendGrid, ...) come from the gitleaks default
 config with their regexes, entropy floors, keywords and per-rule allowlists
@@ -248,7 +269,7 @@ intact, plus GitHub/npm token **checksum** validation on top.
 **3. False-positive control and scoring.**
 
 * *Keyword prefilter* - a rule's regex doesn't run unless one of its literals
-  is in the file (gitleaks' trick), keeping 278 rules cheap.
+  is in the file (gitleaks' trick), keeping 306 rules cheap.
 * *Value judge* - for password/token rules the captured value is judged, not
   just matched: placeholders (`${X}`, `{{ x }}`, `%X%`, `<password>`,
   `xxxx`, `changeme_here`), code references (`getenv(...)`, `$env:X`,
@@ -297,9 +318,9 @@ multiple locations).
 | MANSPIDER | targets / CIDR / loot | filename, extension, dir and date filters | regex over parsed text (Office/PDF/OCR) | downloads whole files to disk, 10 MB default cap, no entropy/validation/ranking, no AD-aware rules |
 | NetExec `spider_plus` | one host list | exclude filters, size cap (50 KB default for downloads) | none - it builds a file manifest | no detection at all |
 | SMBeagle | local nets or targets | permissions only | none by default (names grabbed with `-g`) | audits ACL exposure, not content |
-| gitleaks / detect-secrets | git/files | path allowlists | regex + keywords + entropy + allowlists | no SMB, no document/archive extraction, no AD knowledge |
+| gitleaks / betterleaks / detect-secrets | git/files | path allowlists | regex + keywords + entropy + allowlists | no SMB, no document/archive extraction, no AD knowledge |
 | trufflehog | git/files/cloud | - | 800+ detectors with **live verification** | no SMB walker; verification means outbound calls |
-| **sharesift** | hosts/CIDR/list, share + read-access probe | classifiers with priority, magic-byte confirmation, size/mode policy | name + content + entropy + validators + context scoring, documents/spreadsheets/archives | see limitations |
+| **sharesift** | LDAP computer list (`--discover`) or hosts/CIDR/list, share + read-access probe | classifiers with priority, magic-byte confirmation, size/mode policy | name + content + entropy + validators + context scoring, documents/spreadsheets/archives | see limitations |
 
 sharesift deliberately never calls out to verify a secret (no traffic leaves
 the network you are auditing) - ranking relies on structure, checksums and
@@ -333,7 +354,7 @@ path_rules:
 ```
 
 `sharesift --rules corp.yml --check-rules` runs every rule's `tests:` block
-through the real engine (59 built-in rules carry them; the pytest suite runs
+through the real engine (87 built-in rules carry them; the pytest suite runs
 them too) so an edit that stops a rule matching, or makes it match a
 placeholder, is caught. `sharesift --list-rules` prints what is loaded.
 `tools/import_gitleaks.py` regenerates `vendor_gitleaks.yml` from a newer
@@ -357,21 +378,24 @@ gitleaks config.
 
 ## Limitations
 
-* Target discovery is explicit (host/CIDR/list). It does not query LDAP for
-  computer objects or resolve DFS namespaces - feed it a list (for example
-  `nxc ldap <dc> -u U -p P --computers`, or Snaffler/`Get-ADComputer` output).
+* `--discover` (LDAP computer enumeration) is covered by unit tests with canned
+  LDAP entries and an impacket-typed fake connection, but it has **not** been run
+  against a real domain controller (no AD in the build environment). If a DC
+  rejects the bind, `--discover-only --ldap-scheme ldaps` shows the transport
+  error, and `-T hosts.txt` always works with a list from `nxc ldap <dc> --computers`
+  or `Get-ADComputer`. DFS namespaces are not resolved (the target servers
+  behind them are scanned directly when they are domain computers).
 * Kerberos (`-k`, `--aes-key`) is wired to impacket's `kerberosLogin` but was
   **not** exercised in testing (no KDC available); password and NT-hash NTLM
   auth were tested against a live SMB2 server.
 * `7z`, `rar`, `tar`, `gz` and password-protected zips are flagged by name but
   not opened; no OCR for images; encrypted Office files aren't decrypted.
 * No live verification of tokens, by design.
-* Detection quality is measured on its own fixtures (59 rule self-tests, an
-  end-to-end corpus with planted secrets and look-alike noise) and spot-checked
-  on real code (6 MB of impacket source -> 10 low/medium findings, nearly all
-  weak-default constants), not benchmarked head-to-head against the other
-  tools on identical data. Expect to tune `--min-severity` / `--disable-rule`
-  per estate.
+* Detection quality is measured on synthetic corpora I built (planted secrets
+  plus look-alike noise) and on real Python code for noise; see
+  [BENCHMARK.md](BENCHMARK.md) for the numbers *and* the caveats (sharesift's
+  dev-corpus score is an upper bound; the blind hold-out run is the honest
+  one). Expect to tune `--min-severity` / `--disable-rule` per estate.
 * Python regex is slower than Go/Rust engines; detection runs in a process pool
   to compensate (`--procs`). Very large single-line files are capped by
   `--max-size`.
@@ -380,11 +404,27 @@ gitleaks config.
 
 ```bash
 pip install -e '.[dev]'
-pytest                                   # rule self-tests, engine, local e2e, SMB e2e (impacket SMB2 server)
+pytest                                   # rule self-tests, engine, local e2e, SMB e2e (impacket SMB2 server),
+                                         # LDAP discovery, and a regression gate on the benchmark corpora
 python tests/corpus.py /tmp/corpus       # a fake file server full of planted secrets and look-alikes
 sharesift --local /tmp/corpus --reveal
 sharesift --check-rules
 ```
+
+### Benchmark
+
+```bash
+python bench/make_corpus.py /tmp/corpus && python bench/make_holdout.py /tmp/holdout
+git clone --depth 1 https://github.com/SnaffCon/Snaffler.git      # for the rule replay
+python bench/run_bench.py /tmp/corpus --label mine --snaffler-rules Snaffler/Snaffler/SnaffRules/DefaultRules
+python bench/make_report.py > BENCHMARK.md
+```
+
+Per-file precision/recall against gitleaks, betterleaks, trufflehog,
+detect-secrets and Snaffler's rules, plus a noise count on real code. Headline
+(details and caveats in [BENCHMARK.md](BENCHMARK.md)): on files the rules were
+not tuned against, sharesift's first blind run scored F1 0.85 against 0.25-0.55
+for the others, and it was F1 0.79 on the same set before the rule work.
 
 `tests/test_smb_e2e.py` starts impacket's SMB server on a random port and runs
 the real scanner against it with password auth, NT-hash auth, and a wrong
@@ -395,9 +435,11 @@ password (which must stop after one logon).
 * Build backend: `setuptools` + `setuptools-scm` (plain, widely supported;
   works the same under pipx, pip and uv). Not `uv_build`.
 * Version: dynamic from git. `v0.1.0` tag + N commits => `0.1.1.devN+g<sha>`.
-  Tag releases as `vX.Y.Z` to cut clean versions.
+  Tag releases as `vX.Y.Z` to cut clean versions: `git tag v0.1.0 && git push origin v0.1.0`
+  (one-time; without any tag the version falls back to `0.0.1.devN+g<sha>`,
+  which still changes on every commit, so `pipx upgrade` keeps working).
 * Entry point: `[project.scripts] sharesift = "sharesift.cli:main"`; rule data
-  (`data/*.yml`) ships as package data.
+  (`data/*.yml` and the BIP-39 word list) ships as package data.
 * If an install ever looks stale: `pipx install --force git+https://github.com/imhasin/smb-sharesift.git`.
 
 ## Credits and license

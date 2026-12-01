@@ -70,6 +70,7 @@ class ContentRule:
     not_exts: Set[str] = field(default_factory=set)
     path_re: Optional["regex.Pattern"] = None
     boost: List[str] = field(default_factory=list)  # words nearby that raise confidence
+    require: List[str] = field(default_factory=list)  # a hit only counts if one of these is nearby or in the file head
     max_matches: int = 20
     key_reject: Optional["regex.Pattern"] = None
     collapse: bool = False  # one finding with a count instead of one per match
@@ -223,6 +224,7 @@ def _build_content(d: dict, macros: Dict[str, str], source: str) -> ContentRule:
         not_exts={e.lower() for e in d.get("not_exts", []) or []},
         path_re=_compile(d["path"], rid, regex.IGNORECASE) if d.get("path") else None,
         boost=[str(b).lower() for b in d.get("boost", []) or []],
+        require=[str(b).lower() for b in d.get("require", []) or []],
         max_matches=int(d.get("max_matches", 20)),
         key_reject=_compile(_expand(d["key_reject"], macros), rid, regex.IGNORECASE) if d.get("key_reject") else None,
         collapse=bool(d.get("collapse", False)),

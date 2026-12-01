@@ -16,3 +16,7 @@ The key-name list behind the password rules is informed by the KeywordDetector
 of detect-secrets (https://github.com/Yelp/detect-secrets, Apache-2.0).
 # touch
 # touch2
+
+BIP-39 English word list (src/sharesift/data/bip39_english.txt): from the BIP-39 specification
+(https://github.com/bitcoin/bips/blob/master/bip-0039/english.txt), MIT licensed, used to recognise
+recovery phrases.

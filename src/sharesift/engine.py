@@ -239,6 +239,7 @@ class Engine:
         self._archive_exts = set(self.policy.get("archive_exts", []))
         self._binary_exts = set(self.policy.get("binary_exts", []))
         self._sniff_max = int(self.policy.get("sniff_max_size", 1048576))
+        self._unknown_max = int(self.policy.get("unknown_ext_max_size", 262144))
         self._ignore_tags = [t for t in rules.allow.ignore_line_tags]
         self._ph_values = rules.allow.placeholder_values
         self._ph_patterns = rules.allow.placeholder_patterns
@@ -288,6 +289,9 @@ class Engine:
                 elif ext == "" and self.policy.get("scan_extless", True):
                     d.scan = True
                     d.priority = 3
+                elif ext and ext not in self._binary_exts and self.policy.get("scan_unknown_ext", True):
+                    d.scan = True  # unknown extension (.http, .nacha, .psk ...): sniff, scan if it is text
+                    d.priority = 3
                 elif mode == "deep":
                     d.scan = True  # unknown extension: sniff
                     d.priority = 4
@@ -295,8 +299,9 @@ class Engine:
         if d.scan and ctx.size and ctx.size > d.max_size and ext in (self._doc_exts | self._legacy_exts | self._pdf_exts | self._archive_exts):
             d.scan = False  # containers can't be head-truncated
         known = self._text_exts | self._doc_exts | self._legacy_exts | self._pdf_exts | self._archive_exts
-        if d.scan and ext not in known and not d.flags and ctx.size and ctx.size > self._sniff_max and mode != "deep":
-            d.scan = False  # unknown/no extension: only sniff small files unless deep
+        if d.scan and ext not in known and not d.flags and ctx.size and mode != "deep":
+            if ctx.size > (self._sniff_max if ext == "" else self._unknown_max):
+                d.scan = False  # unknown/no extension: only sniff small files unless deep
         return d
 
     def _size_limit(self, ext: str) -> int:
@@ -564,6 +569,8 @@ class Engine:
         # context evidence
         lo, hi = max(0, s0 - 300), min(len(lower), s1 + 300)
         window = lower[lo:hi]
+        if r.require and not any(b in window for b in r.require) and not any(b in lower[:2000] for b in r.require):
+            return None  # context-gated rule (bare numbers): needs a labelling word nearby or in the header
         if r.boost and any(b in window for b in r.boost):
             conf += 0.08
         if _TESTISH.search(text[max(0, s0 - 120) : s1 + 60]):
@@ -574,6 +581,10 @@ class Engine:
         if al.low_signal_paths.search(relpath):
             conf -= 0.2
             notes.append("path looks like docs/test/vendor content")
+            if any("weak" in n for n in notes):
+                return None  # a textbook default sitting in a test/sample/vendor file is not an exposure
+            if r.judge == "token" and not any(c.isdigit() for c in secret):
+                return None  # real tokens carry digits; digit-free values in tests/docs are word salad
         elif al.high_signal_paths.search(relpath):
             conf += 0.04
         user = self._paired_user(lines, lno, full)
@@ -601,6 +612,8 @@ class Engine:
         weak = low in self._weak
         if not weak and self._is_placeholder(v):
             return None
+        if key and len(v) >= 6 and re.sub(r"[\W_]", "", low) in re.sub(r"[\W_]", "", key.lower()):
+            return None  # value just repeats the key name ("challenge_password": "challengePassword")
         if _CALLISH.search(v) or _FILENAME_SHAPE.match(v) or _EMAIL_SHAPE.match(v):
             return None
         if re.match(r"^\d+(?:\.\d+){2,}$", v):
@@ -658,6 +671,8 @@ class Engine:
             return None
         if re.match(r"^[a-z]+$", v) or re.match(r"^[a-z]+(?:[_\-.][a-z]+)+$", v):
             return None  # words / snake-case identifiers
+        if re.match(r"^(?:[A-Z]{2,6}[0-9]{0,2}|[A-Z][a-z]+[0-9]{0,6})(?:[A-Z][a-z]+[0-9]{0,6}){1,5}$", v):
+            return None  # CamelCase type / class names (Ed448PrivateKey, PKCS7Options)
         if key and v.lower().replace("_", "").replace("-", "") in key.lower().replace("_", "").replace("-", ""):
             return None  # value repeats the key name
         if v.isalpha() and shannon(v) < 4.2:

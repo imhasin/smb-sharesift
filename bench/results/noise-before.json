@@ -1,0 +1,46 @@
+{
+ "label": "noise-before",
+ "files": 2911,
+ "tools": {
+  "sharesift": {
+   "flagged": [
+    "PyJWT-2.7.0.dist-info/METADATA",
+    "apt/cache.py",
+    "cryptography/hazmat/_oid.py",
+    "cryptography/hazmat/primitives/serialization/pkcs7.py",
+    "cryptography/hazmat/primitives/serialization/ssh.py",
+    "jwt/algorithms.py",
+    "launchpadlib-1.11.0.egg-info/PKG-INFO",
+    "launchpadlib/credentials.py",
+    "launchpadlib/tests/test_credential_store.py",
+    "lazr/restfulclient/tests/test_oauth.py",
+    "oauthlib/oauth1/rfc5849/endpoints/access_token.py",
+    "oauthlib/oauth1/rfc5849/endpoints/request_token.py",
+    "oauthlib/oauth1/rfc5849/parameters.py",
+    "oauthlib/oauth2/rfc6749/clients/base.py",
+    "oauthlib/oauth2/rfc6749/clients/mobile_application.py",
+    "oauthlib/oauth2/rfc6749/grant_types/client_credentials.py",
+    "oauthlib/oauth2/rfc6749/grant_types/resource_owner_password_credentials.py",
+    "oauthlib/oauth2/rfc6749/parameters.py",
+    "pip/_internal/vcs/subversion.py",
+    "pip/_internal/vcs/versioncontrol.py",
+    "pip/_vendor/pyparsing/results.py",
+    "pyparsing/results.py"
+   ],
+   "findings": 27,
+   "rules": [
+    "cloud.http-auth-header",
+    "cmd.code-credential-call",
+    "cred.password-assignment-quoted",
+    "cred.password-in-prose",
+    "cred.secret-assignment",
+    "file.password-in-name",
+    "gl.jwt",
+    "key.private-key-header",
+    "pii.ssn",
+    "ps.password-parameter"
+   ],
+   "seconds": 4.1
+  }
+ }
+}

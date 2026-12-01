@@ -83,3 +83,319 @@ content_rules:
         - 'NI number: AB 12 34 56 C'
       nomatch:
         - 'NI number: BG 12 34 56 C'
+
+  # ===================================================================== banking
+  - id: fin.bank-routing-labelled
+    name: "US bank routing (ABA) number"
+    severity: high
+    category: financial
+    confidence: 0.6
+    keywords: [routing, aba, rtn, transit]
+    group: val
+    validators: [aba_routing]
+    boost: [account, checking, savings, ach, wire, deposit, bank]
+    collapse: true
+    regex: |-
+      (?i)\b(?:routing|aba|rtn|transit)(?:[ _\-]?(?:number|no|num|#))?[ \t]*[:=#"'|,\-]{0,3}[ \t]*(?P<val>\d{9})(?!\d)
+    hint: "Routing + account number pairs are enough to initiate ACH debits."
+    tests:
+      ext: .txt
+      match:
+        - 'Routing 021000021  Account 4401827339'
+        - 'routing_number: 011401533'
+      nomatch:
+        - 'Routing 123456789'
+        - 'routing table entry 192168001'
+
+  - id: fin.bank-routing-column
+    name: "ABA routing numbers in a banking table"
+    severity: medium
+    category: financial
+    confidence: 0.4
+    group: val
+    validators: [aba_routing]
+    require: [routing, aba, ach, direct deposit, nacha, bank account, account number]
+    collapse: true
+    density: 3
+    regex: |-
+      (?<![\d.\-/\\])(?P<val>\d{9})(?![\d\-/.])
+    tests:
+      ext: .csv
+      match:
+        - "employee,routing_number,account_number\nEmp 1,021000021,4401827339,checking"
+      nomatch:
+        - "id,value\n1,021000021"
+
+  - id: fin.bank-account-labelled
+    name: "Bank account number"
+    severity: high
+    category: financial
+    confidence: 0.5
+    keywords: [account, acct, a/c]
+    group: val
+    require: [bank, routing, aba, swift, iban, ach, deposit, wire, checking, savings, balance, statement, payee, beneficiary]
+    boost: [routing, swift, iban, sort code, checking, savings]
+    collapse: true
+    regex: |-
+      (?i)\b(?:(?:bank|checking|savings|beneficiary|payee|dda)\s+)?(?:account|acct|a/c)(?:[ _]?(?:number|no\.?|num|#))?[ \t]*[:=#\-|]?[ \t]*(?P<val>\d{8,17})(?!\d)
+    allow_regexes: ['^(\d)\1+$', '^0+$', '^1234567']
+    tests:
+      ext: .txt
+      match:
+        - 'Routing 021000021  Account 4401827339'
+        - 'beneficiary account number: 80412239914'
+      nomatch:
+        - 'account 4401827339'
+        - 'account id 12345678901 (cloud tenant)'
+
+  - id: fin.nacha-entry
+    name: "NACHA/ACH entry detail record"
+    severity: high
+    category: financial
+    confidence: 0.7
+    group: val
+    validators: [aba_routing]
+    collapse: true
+    regex: |-
+      (?m)^6(?:2[2-9]|3[2-9])(?P<val>\d{9})[ \dA-Za-z]{17}\d{10}
+    hint: "ACH batch file: contains payee routing and account numbers."
+    tests:
+      ext: .ach
+      match:
+        - '6220210000214401827339       0000150000EMP0000000001        JANE ROE                0021000020000001'
+      nomatch:
+        - '6220210000224401827339       0000150000'
+
+  - id: fin.swift-bic-labelled
+    name: "SWIFT / BIC code"
+    severity: low
+    category: financial
+    confidence: 0.55
+    keywords: [swift, bic]
+    group: val
+    boost: [iban, account, beneficiary, wire]
+    collapse: true
+    regex: |-
+      (?i)\b(?:swift|bic)(?:[ /\-]?(?:code|bic|address))?[ \t]*[:=#][ \t]*(?P<val>[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}(?:[A-Z0-9]{3})?)\b
+    tests:
+      ext: .txt
+      match:
+        - 'SWIFT/BIC: BARCGB22'
+        - 'bic code: DEUTDEFF500'
+      nomatch:
+        - 'swift: the framework'
+
+  - id: fin.swift-mt-message
+    name: "SWIFT MT payment message"
+    severity: medium
+    category: financial
+    confidence: 0.7
+    group: val
+    regex: |-
+      (?m)^:32A:(?P<val>\d{6}[A-Z]{3}[\d,]+)
+    tests:
+      ext: .txt
+      match:
+        - ":20:PAY12345678\n:32A:240301EUR125000,\n:50K:/DE00"
+      nomatch:
+        - ":20:PAY12345678"
+
+  - id: fin.card-track-data
+    name: "Magnetic-stripe track data"
+    severity: critical
+    category: financial
+    confidence: 0.85
+    validators: [credit_card_track]
+    group: [val, val2]
+    regex: |-
+      (?:%B(?P<val>\d{13,19})\^[A-Z0-9 /.\-]{2,26}\^\d{4}|;(?P<val2>\d{13,19})=\d{4})
+    tests:
+      ext: .txt
+      match:
+        - '%B4539148803436467^DOE/JANE^2912101000000000000?'
+      nomatch:
+        - '%B1234^X^1234'
+
+  - id: fin.card-cvv-labelled
+    name: "Card verification code stored next to card data"
+    severity: high
+    category: financial
+    confidence: 0.45
+    keywords: [cvv, cvc, cid, card verification]
+    group: val
+    require: [card, visa, mastercard, amex, expiry, expiration, exp, pan]
+    collapse: true
+    regex: |-
+      (?i)\b(?:cvv2?|cvc2?|cid|card verification(?: value| code)?)[ \t]*[:=#\-"'|,]?[ \t]*(?P<val>\d{3,4})(?!\d)
+    tests:
+      ext: .txt
+      match:
+        - 'card 4539148803436467 exp 09/27 cvv 482'
+      nomatch:
+        - 'cvv 482'
+
+  # ===================================================================== tax / payroll
+  - id: fin.ein-labelled
+    name: "US employer / taxpayer ID (EIN)"
+    severity: medium
+    category: financial
+    confidence: 0.5
+    keywords: [ein, tin, tax id, employer id, fein, taxpayer]
+    group: val
+    validators: [us_ein]
+    boost: [w-9, w9, 1099, irs, employer, entity, tax]
+    collapse: true
+    regex: |-
+      (?i)\b(?:ein|fein|tin|tax[ _]?id|employer[ _]id(?:entification)?(?:[ _]number)?|taxpayer[ _]id\w*)\b[ \t]*[:=#\-|,"']?[ \t]*(?P<val>\d{2}-?\d{7})(?!\d)
+    tests:
+      ext: .txt
+      match:
+        - 'EIN: 12-3456780'
+        - 'Employer ID number 98-7654321'
+      nomatch:
+        - 'EIN: 00-0000000'
+        - 'tin 12'
+
+  - id: fin.ein-column
+    name: "EIN-shaped values in a tax table"
+    severity: medium
+    category: financial
+    confidence: 0.4
+    group: val
+    validators: [us_ein]
+    require: [ein, tax id, tin, employer identification, fein, w-9, 1099]
+    collapse: true
+    density: 3
+    regex: |-
+      (?<![\d\-.])(?P<val>\d{2}-\d{7})(?![\d\-])
+    tests:
+      ext: .csv
+      match:
+        - "entity,ein,note\nSub 1,12-3456780,EIN"
+      nomatch:
+        - "item,code\nA,12-3456780"
+
+  - id: fin.salary-labelled
+    name: "Salary / compensation figure"
+    severity: medium
+    category: financial
+    confidence: 0.4
+    keywords: [salary, compensation, base pay, gross pay, net pay, wage, bonus]
+    group: val
+    boost: [employee, payroll, hr, ssn, bank, review]
+    require: [employee, payroll, hr, staff, ssn, bonus, review]
+    collapse: true
+    density: 4
+    regex: |-
+      (?i)\b(?:salary|annual[ _]comp\w*|base[ _]pay|gross[ _]pay|net[ _]pay|total[ _]comp\w*|bonus)\b[ \t]*[:=|\t,][ \t]*(?:[$€£]\s?)?(?P<val>\d{2,3}(?:[,.]?\d{3})+(?:\.\d\d)?)
+    tests:
+      ext: .txt
+      match:
+        - 'Employee: A. Lee  salary: $128,500  bonus: 15,000'
+      nomatch:
+        - 'salary: 42'
+
+  - id: fin.mnpi-marker
+    name: "Market-sensitive / insider information marker"
+    severity: medium
+    category: financial
+    confidence: 0.45
+    keywords: [mnpi, non-public, nonpublic, insider, earnings, unreleased, not yet, publicly, inside information]
+    group: val
+    boost: [confidential, board, earnings, guidance, embargo, merger, acquisition, restricted]
+    collapse: true
+    regex: |-
+      (?i)\b(?P<val>MNPI|material\s+non-?public(?:\s+information)?|inside(?:r)?\s+information|pre-?release\s+(?:earnings|results)|unreleased\s+(?:(?:q[1-4]|fy\d*|quarterly|annual|full[- ]year)\s+)?(?:earnings|results|revenue|financials)|do\s+not\s+distribute\s+before\s+(?:the\s+)?(?:earnings|announcement|release)|not\s+(?:yet\s+)?(?:been\s+)?publicly\s+(?:disclosed|announced))\b
+    tests:
+      ext: .docx
+      match:
+        - 'MNPI - do not distribute before earnings call'
+        - 'Unreleased Q4 revenue: $48.2M'
+      nomatch:
+        - 'quarterly revenue report'
+
+  # ===================================================================== crypto assets
+  - id: fin.crypto-seed-phrase
+    name: "Crypto wallet recovery phrase (BIP-39)"
+    severity: critical
+    category: financial
+    confidence: 0.8
+    group: val
+    validators: [bip39_phrase]
+    boost: [seed, mnemonic, recovery, wallet, backup, metamask, ledger, trezor, electrum]
+    regex: |-
+      (?i)(?<![a-z])(?P<val>(?:[a-z]{3,8}[ \t,]+){11,23}[a-z]{3,8})(?![a-z])
+    hint: "Seed phrases give full control of the wallet. Move funds and rotate."
+    tests:
+      ext: .txt
+      match:
+        - 'seed: abandon ability able about above absent absorb abstract absurd abuse access accident'
+      nomatch:
+        - 'the quick brown fox jumps over the lazy dog and then runs away into the forest'
+
+  - id: fin.btc-wif
+    name: "Bitcoin private key (WIF)"
+    severity: critical
+    category: financial
+    confidence: 0.9
+    group: val
+    validators: [btc_wif]
+    regex: |-
+      (?<![A-Za-z0-9])(?P<val>[5KL][1-9A-HJ-NP-Za-km-z]{50,51})(?![A-Za-z0-9])
+    tests:
+      ext: .txt
+      match:
+        - 'key: 5Hts2MQEuYoMZdkyfewTkqw9JJCqZca4gGfcHPAbHNd4uSkBJ3U'
+      nomatch:
+        - 'key: 5Hts2MQEuYoMZdkyfewTkqw9JJCqZca4gGfcHPAbHNd4uSkBJ3A'
+
+  - id: fin.bip32-xprv
+    name: "HD wallet extended private key (xprv)"
+    severity: critical
+    category: financial
+    confidence: 0.9
+    keywords: [xprv, yprv, zprv]
+    group: val
+    validators: [xprv]
+    regex: |-
+      (?<![A-Za-z0-9])(?P<val>[xyz]prv[1-9A-HJ-NP-Za-km-z]{107,108})(?![A-Za-z0-9])
+    tests:
+      ext: .txt
+      match:
+        - 'xprv9s21ZrQH143K2W55xcGTip4GLu6jYWkvwFyAp7v9KybrgWstzUCW93ZtAef4ndbDmeGb2jkcXHwruAYHqtko8g3iaRvtYnTW16QFm4f2Ljd'
+      nomatch:
+        - 'xprv9s21ZrQH143K2W55xcGTip4GLu6jYWkvwFyAp7v9KybrgWstzUCW93ZtAef4ndbDmeGb2jkcXHwruAYHqtko8g3iaRvtYnTW16QFm4f2Lja'
+
+  - id: fin.eth-private-key
+    name: "Ethereum / EVM private key"
+    severity: critical
+    category: financial
+    confidence: 0.75
+    keywords: [private, priv, eth, wallet, mnemonic]
+    group: val
+    entropy: 3.2
+    regex: |-
+      (?i)\b(?:private[_ \-]?key|priv[_ \-]?key|eth(?:ereum)?[_ \-]?(?:key|secret)|wallet[_ \-]?(?:key|secret))["']?[ \t]*[:=][ \t]*["']?(?P<val>(?:0x)?[0-9a-f]{64})\b
+    tests:
+      ext: .env
+      match:
+        - 'PRIVATE_KEY=0xecc7e1d714a67778a9b5a4e973ea479600e4e906f382ceea1f03273842fb8252'
+      nomatch:
+        - 'PRIVATE_KEY=0x0000000000000000000000000000000000000000000000000000000000000000'
+
+  # ===================================================================== identity documents
+  - id: pii.passport-mrz
+    name: "Passport machine-readable zone"
+    severity: high
+    category: pii
+    confidence: 0.8
+    keywords: ["p<"]
+    group: val
+    regex: |-
+      (?m)^(?P<val>P[<A-Z][A-Z<]{3}[A-Z<]{39})\r?\n[A-Z0-9<]{9}[0-9][A-Z<]{3}[0-9]{6}[0-9][MF<][0-9]{6}[0-9][A-Z0-9<]{14}[0-9<][0-9]
+    tests:
+      ext: .txt
+      match:
+        - "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<\nL898902C36UTO7408122F1204159ZE184226B<<<<<10"
+      nomatch:
+        - "P<UTO"
