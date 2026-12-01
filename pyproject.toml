@@ -10,14 +10,14 @@ readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.9"
 dependencies = [
-    "impacket>=0.12.0",
-    "PyYAML>=6.0",
+    "impacket>=0.12.0,<0.15",
+    "PyYAML>=6.0.1,<7",
     "regex>=2023.0",
-    "cryptography>=41.0",
+    "cryptography>=48.0.1",  # older releases have published CVEs
 ]
 
 [project.optional-dependencies]
-pdf = ["pypdf>=4.0"]
+pdf = ["pypdf>=6.21.4,<8"]  # pypdf < 6.21.4 has many parser DoS CVEs; PDFs on shares are untrusted
 dev = ["pytest>=8.0"]
 
 [project.scripts]

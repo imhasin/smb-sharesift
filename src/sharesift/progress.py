@@ -31,6 +31,8 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Deque, Dict, Optional, Tuple
 
+from .textutil import term_safe
+
 SEV_ORDER = ["critical", "high", "medium", "low", "info"]
 _COL = {
     "critical": "\033[1;97;41m",
@@ -153,7 +155,7 @@ class UI:
     def info(self, msg: str) -> None:
         with self._lock:
             self._clear()
-            print(msg, file=sys.stderr, flush=True)
+            print(term_safe(msg, keep="\n\t"), file=sys.stderr, flush=True)
 
     def warn(self, msg: str) -> None:
         self.info(f"[!] {msg}")
@@ -169,21 +171,21 @@ class UI:
             self._clear()
             tag = f"{f.severity.upper():<8}"
             head = f"[{tag}{f.score:>3}]"
-            loc = f.unc + (f"!{f.member}" if f.member else "") + (f":{f.line}" if f.line else "")
+            loc = term_safe(f.unc + (f"!{f.member}" if f.member else "")) + (f":{f.line}" if f.line else "")
             extras = []
             if f.secret:
-                extras.append(f"secret: {f.secret} (len {f.secret_len})")
+                extras.append(f"secret: {term_safe(f.secret)} (len {f.secret_len})")
             if f.paired_user:
-                extras.append(f"user: {f.paired_user}")
+                extras.append(f"user: {term_safe(f.paired_user)}")
             if f.count > 1:
                 extras.append(f"{f.count} matches")
             extras.append(f"conf {int(f.confidence * 100)}%")
             print(f"{self._c(f.severity, head)} {_BOLD if self.color else ''}{f.rule_id}{_RESET if self.color else ''}  {loc}", flush=True)
             print(f"           {f.rule_name} | " + " | ".join(extras), flush=True)
             if f.snippet:
-                print(f"           {_DIM if self.color else ''}> {f.snippet[:200]}{_RESET if self.color else ''}", flush=True)
+                print(f"           {_DIM if self.color else ''}> {term_safe(f.snippet[:200], keep=chr(9))}{_RESET if self.color else ''}", flush=True)
             for n in f.notes[:2]:
-                print(f"           {_DIM if self.color else ''}note: {n}{_RESET if self.color else ''}", flush=True)
+                print(f"           {_DIM if self.color else ''}note: {term_safe(n)}{_RESET if self.color else ''}", flush=True)
 
     def render(self, final: bool = False) -> None:
         if self.quiet and not final:

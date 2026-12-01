@@ -13,6 +13,7 @@ from typing import Dict, List, Optional
 from . import __version__
 from .engine import Finding
 from .progress import SEV_ORDER, fmt_bytes
+from .textutil import term_safe
 
 CSV_FIELDS = [
     "severity", "score", "confidence", "rule_id", "rule_name", "category", "host", "share", "path", "unc", "member",
@@ -24,15 +25,33 @@ def _fmt_time(t: float) -> str:
     return time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(t)) if t else ""
 
 
+def private_dir(path: str) -> None:
+    """Create the output directory owner-only (0700): reports hold harvested secrets."""
+    os.makedirs(path, mode=0o700, exist_ok=True)
+
+
+def open_private(path: str, mode: str = "w", **kw):
+    """open() that creates the file 0600 (and tightens an existing one)."""
+    flags = os.O_WRONLY | os.O_CREAT | (os.O_APPEND if "a" in mode else os.O_TRUNC)
+    fd = os.open(path, flags, 0o600)
+    try:
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o600)
+        return os.fdopen(fd, mode, **kw)
+    except Exception:
+        os.close(fd)
+        raise
+
+
 class Sink:
     """Thread-safe collector; appends every finding to ``findings.jsonl`` as it arrives."""
 
     def __init__(self, outdir: str):
         self.outdir = outdir
-        os.makedirs(outdir, exist_ok=True)
+        private_dir(outdir)
         self.findings: List[Finding] = []
         self._lock = threading.Lock()
-        self._fh = open(os.path.join(outdir, "findings.jsonl"), "a", encoding="utf-8")
+        self._fh = open_private(os.path.join(outdir, "findings.jsonl"), "a", encoding="utf-8")
 
     def add(self, f: Finding) -> None:
         with self._lock:
@@ -78,7 +97,7 @@ def write_reports(outdir: str, fs: List[Finding], shares: List[dict], meta: dict
 
     if "json" in formats:
         p = os.path.join(outdir, "report.json")
-        with open(p, "w", encoding="utf-8") as fh:
+        with open_private(p, "w", encoding="utf-8") as fh:
             json.dump(
                 {"tool": "sharesift", "version": __version__, "meta": meta, "summary": {"total": len(fs), "by_severity": dict(Counter(f.severity for f in fs)), "by_category": dict(Counter(f.category for f in fs))},
                  "affected_shares": share_summary, "credential_reuse": reuse, "shares": shares, "findings": [f.to_dict() for f in fs]},
@@ -87,7 +106,7 @@ def write_reports(outdir: str, fs: List[Finding], shares: List[dict], meta: dict
         paths["json"] = p
     if "csv" in formats:
         p = os.path.join(outdir, "findings.csv")
-        with open(p, "w", newline="", encoding="utf-8-sig") as fh:
+        with open_private(p, "w", newline="", encoding="utf-8-sig") as fh:
             w = csv.DictWriter(fh, fieldnames=CSV_FIELDS, extrasaction="ignore")
             w.writeheader()
             for f in fs:
@@ -98,15 +117,15 @@ def write_reports(outdir: str, fs: List[Finding], shares: List[dict], meta: dict
                 w.writerow({k: _csv_safe(d.get(k, "")) for k in CSV_FIELDS})
         paths["csv"] = p
         p2 = os.path.join(outdir, "shares.csv")
-        with open(p2, "w", newline="", encoding="utf-8-sig") as fh:
+        with open_private(p2, "w", newline="", encoding="utf-8-sig") as fh:
             w = csv.DictWriter(fh, fieldnames=["host", "share", "type", "remark", "readable", "error", "files_scanned", "findings"], extrasaction="ignore")
             w.writeheader()
             for s in shares:
-                w.writerow(s)
+                w.writerow({k: _csv_safe(v) for k, v in s.items()})
         paths["shares"] = p2
     if "md" in formats:
         p = os.path.join(outdir, "report.md")
-        with open(p, "w", encoding="utf-8") as fh:
+        with open_private(p, "w", encoding="utf-8") as fh:
             fh.write(_markdown(fs, share_summary, reuse, shares, meta))
         paths["md"] = p
     return paths
@@ -120,7 +139,8 @@ def _csv_safe(v):
 
 
 def _md_cell(s: str) -> str:
-    return str(s).replace("|", "\\|").replace("\n", " ")
+    # report.md is often read with cat/less: escape control chars (ANSI injection)
+    return term_safe(str(s).replace("|", "\\|").replace("\n", " "))
 
 
 def _markdown(fs, share_summary, reuse, shares, meta) -> str:
@@ -146,9 +166,9 @@ def _markdown(fs, share_summary, reuse, shares, meta) -> str:
         o.append("## Reused secrets (same value in several places)")
         o.append("")
         for g in reuse[:30]:
-            o.append(f"- `{g['secret']}` x{len(g['locations'])}" + (f" (users: {', '.join(g['paired_users'])})" if g["paired_users"] else ""))
+            o.append(f"- `{_md_cell(g['secret'])}` x{len(g['locations'])}" + (f" (users: {_md_cell(', '.join(g['paired_users']))})" if g["paired_users"] else ""))
             for loc in g["locations"][:8]:
-                o.append(f"  - `{loc}`")
+                o.append(f"  - `{_md_cell(loc)}`")
         o.append("")
     o.append("## Findings")
     o.append("")
@@ -159,9 +179,9 @@ def _markdown(fs, share_summary, reuse, shares, meta) -> str:
         o.append(f"### {sev.capitalize()} ({len(items)})")
         o.append("")
         for f in items:
-            loc = f.unc + (f"!{f.member}" if f.member else "")
+            loc = _md_cell(f.unc + (f"!{f.member}" if f.member else ""))
             o.append(f"**{f.rule_name}** (`{f.rule_id}`, score {f.score}, confidence {int(f.confidence * 100)}%)  ")
-            o.append(f"Share: `\\\\{f.host}\\{f.share}`  ")
+            o.append(f"Share: `{_md_cell(chr(92) * 2 + f.host + chr(92) + f.share)}`  ")
             o.append(f"File: `{loc}`" + (f" line {f.line}" if f.line else "") + "  ")
             bits = []
             if f.secret:
@@ -174,10 +194,10 @@ def _markdown(fs, share_summary, reuse, shares, meta) -> str:
                 o.append(" · ".join(bits) + "  ")
             if f.snippet:
                 o.append("```")
-                o.append(f.snippet)
+                o.append(term_safe(f.snippet, keep="\t").replace("```", "`\u200b``"))
                 o.append("```")
             for n in f.notes:
-                o.append(f"- {n}")
+                o.append(f"- {term_safe(n)}")
             if f.hint:
                 o.append(f"- Fix: {f.hint}")
             o.append("")
@@ -186,6 +206,6 @@ def _markdown(fs, share_summary, reuse, shares, meta) -> str:
     o.append("| Host | Share | Remark | Readable | Files scanned | Findings |")
     o.append("|---|---|---|---|---:|---:|")
     for s in shares:
-        o.append(f"| {s.get('host')} | {s.get('share')} | {_md_cell(s.get('remark',''))} | {'yes' if s.get('readable') else 'no' + (' (' + s.get('error','') + ')' if s.get('error') else '')} | {s.get('files_scanned',0)} | {s.get('findings',0)} |")
+        o.append(f"| {_md_cell(s.get('host'))} | {_md_cell(s.get('share'))} | {_md_cell(s.get('remark',''))} | {'yes' if s.get('readable') else 'no' + (' (' + _md_cell(s.get('error','')) + ')' if s.get('error') else '')} | {s.get('files_scanned',0)} | {s.get('findings',0)} |")
     o.append("")
     return "\n".join(o)
