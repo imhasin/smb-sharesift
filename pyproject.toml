@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68", "setuptools-scm>=8"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sharesift"
+dynamic = ["version"]
+description = "Audit the SMB shares an AD account can reach for exposed secrets and sensitive data."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+dependencies = [
+    "impacket>=0.12.0",
+    "PyYAML>=6.0",
+    "regex>=2023.0",
+    "cryptography>=41.0",
+]
+
+[project.optional-dependencies]
+pdf = ["pypdf>=4.0"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+sharesift = "sharesift.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+sharesift = ["data/*.yml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+# The version is derived from git (tag + commits since tag), so every commit on
+# main produces a new version string. That is what makes `pipx upgrade sharesift`
+# actually reinstall: pip/pipx skip a reinstall when the version is unchanged,
+# which is exactly what breaks tools that hard-code version = "0.1.0".
+[tool.setuptools_scm]
+version_file = "src/sharesift/_version.py"
+fallback_version = "0.0.0+unknown"

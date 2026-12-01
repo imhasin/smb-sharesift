@@ -1,0 +1,1010 @@
+# Curated content rules.
+#
+# Rule fields (all optional except id/regex):
+#   severity     impact if the hit is real: critical|high|medium|low|info
+#   confidence   how precise the regex is on its own: high|medium|low (or 0..1)
+#   keywords     lowercase literals; the regex only runs if one is in the file
+#                (cheap prefilter, same idea as gitleaks)
+#   group        capture group holding the secret: int, name, or list of names
+#                (first one that matched wins)
+#   entropy      minimum Shannon entropy (bits/char) of the secret
+#   judge        password | token : run the context-aware value judge (placeholder
+#                / variable-reference / identifier / prose rejection, weak-default
+#                detection, entropy and character-class scoring)
+#   key_reject   regex; if the `key` named group matches, the hit is dropped
+#   validators   see validators.py (checksums, structure, decryption)
+#   exts         only apply to these extensions (include dot, lowercase)
+#   path         regex on the path inside the share
+#   boost        words that raise confidence when found within ~300 chars
+#   collapse     report one finding with a match count instead of one per match
+#   density      N matches in one file => confidence bonus
+#   optional     off unless enabled (--enable-rule ID / --deep-entropy)
+#   allow_regexes / allow_match_regexes / stopwords : per-rule allowlists
+#   tests        {ext, match: [...], nomatch: [...]} self-tests (--check-rules)
+
+macros:
+  PASS: '(?:pass(?:word|wd|phrase|code|wort)?|pwd|pswd|psw|kennwort|contrase[nñ]a|motdepasse|mot_de_passe|senha|wachtwoord|parola|has[lł]o)'
+  PASS_KEY_REJECT: '(?:bypass|compass|passage|passed|passing|passenger|passive|passport|passthru|passthrough|trespass|surpass|overpass|underpass|encompass|passcount|password(?:last|never|expir|polic|length|min|max|complex|field|text|box|char|label|reset|required|prompt|pattern|regex|error|change|age|history|hint|question|rule|strength|visible|toggle|type|input|cache|option|mode|requirement|filter|lockout|setting|attempts|retry)|pwd(?:last|never|expir|age|reset)|pass(?:word)?_?(?:last_?set|never_?expires|expired|policy|length)|(?:is|has|require[sd]?|enable[sd]?|disable[sd]?|show|hide|force|reset|change|set|get|forgot|confirm|verify|validate|check)_?pass(?:word)?$|filter|(?:^|[_\-.])(?:no|empty|blank|missing|wrong|invalid|incorrect)_?pass)'
+  SECRET_KEY: '(?:secret|token|api[_\-]?key|apikey|access[_\-]?key|accesskey|auth[_\-]?key|authkey|private[_\-]?key|privatekey|client[_\-]?secret|signing[_\-]?key|encryption[_\-]?key|master[_\-]?key|shared[_\-]?key|sas[_\-]?token|bearer|credential|subscription[_\-]?key|storage[_\-]?key|account[_\-]?key|license[_\-]?key|webhook[_\-]?(?:url|secret))'
+  SECRET_KEY_REJECT: '(?:tokenizer|token_?(?:count|len|length|max|limit|type|url|endpoint|expir|ttl|lifetime|name|header|prefix|endpoint|uri|file|path|cache|refresh_?url)|secret_?(?:name|id|arn|ref|path|file|manager|version|store|provider|uri|dir|folder|key_?ref|type)|private_?key_?(?:file|path|id|name|ref|type|size|len)|key_?(?:vault|name|id|type|size|length|usage|pair|store|ring|word|board|code|press|down|up|map|set|space)|keyboard|monkey|turkey|hotkey|keyword|csrf|xsrf|antiforgery|nonce|public|tokenid|token_?id|accesskeyid|access_?key_?id|key_?id)'
+  QV: '(?P<q>["''`])'
+  USERKEY: '(?:user(?:name|id)?|uid|login|account|usr|principal|upn|bind(?:dn)?|admin)'
+
+content_rules:
+  # =================================================================== credentials in config / code / scripts
+  - id: cred.password-assignment-quoted
+    name: "Password assigned a quoted literal"
+    severity: high
+    category: credential
+    confidence: 0.6
+    keywords: [pass, pwd, psw, kennwort, contrase, senha, wachtwoord, parola, haslo]
+    group: val
+    judge: password
+    key_reject: '@{PASS_KEY_REJECT}'
+    boost: [username, user id, uid, login, server=, host=, domain, connectionstring, jdbc, ldap, smtp, ftp, ssh, admin, root, service]
+    regex: |-
+      (?i)(?P<key>@{PASS}[\w.\-\]]{0,20})["'\]]{0,2}[ \t]*(?::=|=>|[:=])[ \t]*@{QV}(?P<val>(?:(?!(?P=q))[^\r\n]){3,120})(?P=q)
+    hint: "Move the credential to a secret store / gMSA and rotate it - treat as exposed."
+    tests:
+      ext: .config
+      match:
+        - 'db_password = "Sup3rS3cret!"'
+        - '"password": "Winter2024!"'
+        - "$Password = 'P@ssw0rd123'"
+        - "'password' => 'hunter22hunter',"
+      nomatch:
+        - 'password = "${DB_PASSWORD}"'
+        - 'password = "<your password>"'
+        - 'password = "changeme_placeholder_xxxx"'
+        - 'PasswordNeverExpires = "true"'
+        - 'bypass = "something1"'
+        - 'password = "{{ vault_db_password }}"'
+        - 'password = "%PASSWORD%"'
+        - 'user.password = "settings.pass"'
+
+  - id: cred.password-assignment-bare
+    name: "Password assigned an unquoted value"
+    severity: high
+    category: credential
+    confidence: 0.55
+    keywords: [pass, pwd, psw, kennwort, contrase, senha, wachtwoord, parola, haslo]
+    exts: [".ini", ".inf", ".conf", ".cfg", ".cnf", ".config", ".env", ".envrc", ".properties", ".prop", ".yml", ".yaml", ".toml", ".bat", ".cmd", ".sh", ".bash", ".zsh", ".txt", ".log", ".md", ".csv", ".rtf", ".docx", ".doc", ".xlsx", ".xls", ".odt", ".pptx", ".pdf", ".one", ".msg", ".eml", ".reg", ".rdg", ".answer", ".sif", ".service", ".dist", ".sample", ".example", ".template", ".bak", ".old", ".orig", ".save", ".url", ".vpn", ".ovpn", ".conf2", ""]
+    group: val
+    judge: password
+    key_reject: '@{PASS_KEY_REJECT}'
+    boost: [username, user id, uid, login, server, host, domain, admin, root, service]
+    regex: |-
+      (?im)^[ \t>*\-#;]*(?:export[ \t]+|set[ \t]+|setx[ \t]+|ENV[ \t]+|\$env:)?(?P<key>[\w.\-]{0,40}@{PASS}[\w.\-]{0,20})[ \t]*(?::=|=>|[:=])[ \t]*(?P<val>[^\s"'`<>;|&()\[\]{}][^\s"'`<>;|&()\[\]{}]{2,99})[ \t]*(?:[ \t][#;].*)?\r?$
+    tests:
+      ext: .env
+      match:
+        - 'DB_PASSWORD=Sup3rS3cret!'
+        - 'password: Winter2024!'
+        - 'set PASSWORD=Hunter2hunter'
+      nomatch:
+        - 'DB_PASSWORD=${DB_PASSWORD}'
+        - 'password='
+        - 'password: required'
+        - 'PasswordLastSet: 2024-01-01'
+
+  - id: cred.password-in-prose
+    name: "Password stated in free text"
+    severity: high
+    category: credential
+    confidence: 0.5
+    keywords: [pass, pwd, creds, credential]
+    exts: [".txt", ".log", ".md", ".rtf", ".docx", ".doc", ".docm", ".xlsx", ".xls", ".xlsm", ".odt", ".ods", ".pptx", ".ppt", ".pdf", ".one", ".msg", ".eml", ".html", ".htm", ".csv", ""]
+    group: val
+    judge: password
+    boost: [username, user name, login, admin, root, service account, domain, server, vpn, wifi, router, switch, firewall]
+    regex: |-
+      (?i)\b(?P<key>pass(?:word|wd|phrase|code)?|pwd|creds?|credentials?)\b(?:\s+(?:is|was|will be|has been|=|:|->|=>)|\s*[:=\-])\s*(?:"|'|`)?(?P<val>[^\s"'`<>]{6,60})
+    tests:
+      ext: .docx
+      match:
+        - 'The admin password is Summer2024!'
+        - 'local admin pass: Zx9!kLm2pQ'
+        - 'VPN password = Welcome1234$'
+      nomatch:
+        - 'The password is required for all users'
+        - 'password must contain at least 8 characters'
+        - 'Reset your password is easy'
+
+  - id: cred.xml-password-element
+    name: "Password in XML element"
+    severity: high
+    category: credential
+    confidence: 0.6
+    keywords: [pass, pwd]
+    exts: [".xml", ".config", ".xaml", ".csproj", ".pubxml", ".rdg", ".rdcman", ".cscfg", ".nuspec", ".targets", ".props", ".wsdl", ".plist", ".resx", ".settings", ".dtsx", ".dtsconfig", ".rdl", ".rds", ".udl", ".ps1xml", ".html", ".htm", ".aspx", ".ascx", ".master", ".txt", ".log", ".bak", ".old", ".orig", ".sample", ".example", ".dist", ".template"]
+    group: val
+    judge: password
+    key_reject: '@{PASS_KEY_REJECT}'
+    regex: |-
+      (?is)<(?P<key>[\w:.\-]{0,30}@{PASS}[\w:.\-]{0,20})(?:\s[^<>]*)?>\s*(?:<!\[CDATA\[)?(?P<val>[^<>\s][^<>]{2,100}?)(?:\]\]>)?\s*</(?P=key)>
+    tests:
+      ext: .xml
+      match:
+        - '<Password>Sup3rS3cret</Password>'
+        - '<dbPassword><![CDATA[Zx9!kLm2pQ]]></dbPassword>'
+      nomatch:
+        - '<Password>${pw}</Password>'
+        - '<PasswordLabel>Enter your password</PasswordLabel>'
+
+  - id: cred.xml-key-value-password
+    name: "Password in XML key/value setting"
+    severity: high
+    category: credential
+    confidence: 0.65
+    keywords: [pass, pwd]
+    group: val
+    judge: password
+    boost: [connectionstring, appsettings, add key, setting name]
+    regex: |-
+      (?is)<(?:add|entry|setting|property|param|parameter|variable|item|key|attribute)\s[^<>]*?(?:key|name|id)\s*=\s*["'](?P<key>[^"'<>]*@{PASS}[^"'<>]*)["'][^<>]*?(?:value|connectionString)\s*=\s*["'](?P<val>[^"'<>]{3,120})["']
+    key_reject: '@{PASS_KEY_REJECT}'
+    tests:
+      ext: .config
+      match:
+        - '<add key="SmtpPassword" value="Tr0ub4dor&3xyz" />'
+        - '<setting name="DbPassword" serializeAs="String"><value>x</value></setting><add key="Password" value="Zx9kLm2pQ!" />'
+      nomatch:
+        - '<add key="PasswordLabel" value="Enter password" />'
+
+  - id: cred.xml-setting-body
+    name: "Password in XML setting body"
+    severity: high
+    category: credential
+    confidence: 0.65
+    keywords: [pass, pwd]
+    group: val
+    judge: password
+    key_reject: '@{PASS_KEY_REJECT}'
+    regex: |-
+      (?is)<(?:entry|setting|property|param|parameter|variable|item|add)\s[^<>]*?(?:key|name)\s*=\s*["'](?P<key>[^"'<>]*@{PASS}[^"'<>]*)["'][^<>]*>\s*(?:<value>\s*)?(?P<val>[^<>\s][^<>]{2,100}?)\s*(?:</value>|</)
+    tests:
+      ext: .config
+      match:
+        - '<setting name="DbPassword" serializeAs="String"><value>Zx9!kLm2pQ</value></setting>'
+
+  - id: cred.connection-string-password
+    name: "Connection string with embedded password"
+    severity: high
+    category: credential
+    confidence: 0.8
+    keywords: [password=, pwd=, "password ="]
+    group: [v1, v2]
+    judge: password
+    boost: [server=, data source, host=, provider=, driver=, uid=, user id, initial catalog, database=, integrated security=false]
+    regex: |-
+      (?i)(?:(?:server|data source|host|provider|driver|dsn|addr(?:ess)?|network address|initial catalog|database|uid|user id|username|user)\s*=\s*[^;\r\n"]{1,120};(?:[^;\r\n]{0,150};)*?\s*(?:password|pwd)\s*=\s*(?P<v1>"[^"\r\n]{3,100}"|'[^'\r\n]{3,100}'|[^;"'\r\n<>]{3,100}?)\s*(?:;|"|'|$|<|\r)|(?:password|pwd)\s*=\s*(?P<v2>"[^"\r\n]{3,100}"|'[^'\r\n]{3,100}'|[^;"'\r\n<>]{3,100}?)\s*;(?:[^;\r\n]{0,150};)*?\s*(?:server|data source|host|provider|driver|dsn|user id|uid|initial catalog|database)\s*=)
+    tests:
+      ext: .config
+      match:
+        - 'Server=sql01;Database=app;User Id=svc_app;Password=Zx9!kLm2pQ;'
+        - 'Data Source=10.1.1.5;Initial Catalog=hr;uid=sa;pwd=Sup3rS3cret;Trusted_Connection=no'
+        - 'Password=Zx9!kLm2pQ;Server=sql01;Database=app'
+      nomatch:
+        - 'Server=sql01;Database=app;Integrated Security=SSPI;'
+        - 'Server=sql01;Database=app;User Id=svc_app;Password={DB_PASS};'
+
+  - id: cred.url-embedded
+    name: "Credentials embedded in a URL"
+    severity: high
+    category: credential
+    confidence: 0.8
+    keywords: ["://"]
+    group: val
+    validators: [url_creds]
+    allow_regexes: ['^(?:pass|password|passwd|pwd|secret|token|xxx+|\*+|changeme|yourpassword|user|username|<[^>]+>|\$\{?\w+\}?|%\w+%)$']
+    boost: [git, clone, remote, origin, jdbc, mongodb, mysql, postgres, redis, amqp, ftp, smb]
+    regex: |-
+      (?i)\b(?P<scheme>https?|ftps?|sftp|ssh|smb|ldaps?|mysql|postgres(?:ql)?|mongodb(?:\+srv)?|redis|rediss|amqps?|mssql|sqlserver|jdbc:[a-z:]+|git|svn|ssh\+git|rtsp|smtps?|imaps?|pop3s?|telnet|vnc|nfs|webdav|dav|s3|cifs|cassandra|couchdb|elasticsearch|http\+unix)://(?P<user>[^\s:/@'"<>]{1,64}):(?P<val>[^\s@/'"<>]{3,100})@(?P<host>[\w.\-\[\]:%]+)
+    tests:
+      ext: .config
+      match:
+        - 'url = https://svc_build:Zx9kLm2pQ7@git.corp.local/repo.git'
+        - 'mongodb://appuser:Sup3rS3cret@10.0.0.4:27017/db'
+      nomatch:
+        - 'https://user:password@example.com/'
+        - 'https://example.com:8080/path'
+        - 'redis://:@localhost:6379'
+
+  - id: cred.secret-assignment
+    name: "Secret / token / API key assigned a high-entropy value"
+    severity: high
+    category: token
+    confidence: 0.55
+    keywords: [secret, token, apikey, api_key, api-key, access_key, access-key, accesskey, auth_key, authkey, private_key, privatekey, client_secret, signing_key, encryption_key, master_key, shared_key, sas, bearer, credential, subscription_key, storage_key, account_key, license_key, webhook]
+    group: val
+    judge: token
+    entropy: 3.2
+    key_reject: '@{SECRET_KEY_REJECT}'
+    boost: [prod, production, client_id, tenant, endpoint, authorization]
+    regex: |-
+      (?i)(?P<key>@{SECRET_KEY}[\w.\-]{0,20})["'\]]{0,2}[ \t]*(?::=|=>|[:=])[ \t]*(?:@{QV})?(?P<val>[A-Za-z0-9][\w+/=.\-~!@#$%^&*]{15,200})(?:["'`;,\s]|$)
+    tests:
+      ext: .env
+      match:
+        - 'CLIENT_SECRET=8Q~a1B2c3D4e5F6g7H8i9J0kLmNoPqRsTuVwXyZ'
+        - '"apiKey": "k9Zx2Lm8Qp3Rt7Vw1Yb5Nc4Hd6Fj0Sa"'
+        - 'storage_account_key = "Zx9kLm2pQ7wRt3Vb8Nc5Yd1HjF6sAeUo"'
+      nomatch:
+        - 'TOKEN_NAME=authentication_token_handler'
+        - 'secret_key_file = /etc/ssl/private/server.key'
+        - 'api_key = ${API_KEY_FROM_ENV_VARIABLE}'
+        - 'CLIENT_ID=5bd7d2f1-0f0e-4b7c-9d0c-ae1a2b3c4d5e'
+
+  # =================================================================== PowerShell / cmd / shell credentials
+  - id: ps.securestring-plaintext
+    name: "PowerShell ConvertTo-SecureString with a plaintext password"
+    severity: high
+    category: credential
+    confidence: 0.9
+    keywords: [convertto-securestring]
+    group: [v1, v2]
+    judge: password
+    boost: [pscredential, get-credential, -credential]
+    regex: |-
+      (?i)ConvertTo-SecureString\s+(?:-String\s+)?(?:(?P<qa>["'])(?P<v1>(?:(?!(?P=qa))[^\r\n]){3,100})(?P=qa)\s+(?:-Force\s+)?-AsPlainText|-AsPlainText\s+(?:-Force\s+)?(?:-String\s+)?(?P<qb>["'])(?P<v2>(?:(?!(?P=qb))[^\r\n]){3,100})(?P=qb))
+    tests:
+      ext: .ps1
+      match:
+        - '$p = ConvertTo-SecureString "Zx9!kLm2pQ" -AsPlainText -Force'
+        - "$s = ConvertTo-SecureString -AsPlainText 'Sup3rS3cret!' -Force"
+      nomatch:
+        - '$p = ConvertTo-SecureString $env:PW -AsPlainText -Force'
+
+  - id: ps.securestring-blob
+    name: "PowerShell encrypted SecureString blob"
+    severity: medium
+    category: credential
+    confidence: 0.7
+    keywords: [convertto-securestring]
+    group: val
+    regex: |-
+      (?i)ConvertTo-SecureString\s+(?:-String\s+)?["']?(?P<val>(?:[0-9a-f]{2}){0,}01000000d08c9ddf0115d1118c7a00c04fc297eb[0-9a-f]{40,}|[0-9a-f]{120,}|[A-Za-z0-9+/]{100,}={0,2})["']?
+    hint: "Decryptable by the same user on the same host (DPAPI) - or by anyone with the -Key AES key file stored next to it."
+    tests:
+      ext: .ps1
+      match:
+        - 'ConvertTo-SecureString "76492d1116743f0423413b16050a5345MgB8AGQAZQBmAHgAVQBzADQAbgBQAEcAaABaAEEAOQBxAHcAMwBnAGsAcgA9AD0AfAA5AGEAYgBiADYANQA3AGYAZQBkADEAYQAyADQAOAA1AA=="'
+      nomatch:
+        - 'ConvertTo-SecureString $pw -AsPlainText -Force'
+
+  - id: ps.clixml-credential
+    name: "Exported PowerShell credential (Export-Clixml)"
+    severity: high
+    category: credential
+    confidence: 0.85
+    keywords: [system.management.automation.pscredential]
+    group: val
+    regex: |-
+      (?is)System\.Management\.Automation\.PSCredential.{0,400}?<S N="UserName">(?P<user>[^<]+)</S>.{0,200}?<SS N="Password">(?P<val>[0-9a-fA-F]{20,})</SS>
+    hint: "DPAPI-protected: only the exporting user on the exporting host can decrypt it - but whoever owns that account/host can."
+    tests:
+      ext: .xml
+      match:
+        - '<Objs><Obj><TN><T>System.Management.Automation.PSCredential</T></TN><Props><S N="UserName">CORP\svc_backup</S><SS N="Password">01000000d08c9ddf0115d1118c7a00c04fc297eb01000000aabbccddeeff00112233</SS></Props></Obj></Objs>'
+
+  - id: ps.password-parameter
+    name: "Password passed on a command line / cmdlet parameter"
+    severity: high
+    category: credential
+    confidence: 0.7
+    keywords: ["-password", "-pass ", "-pwd", "-pw ", "-newpassword", "-secret", "-clientsecret", "-apikey", "-accesskey", "-token", "-accesstoken", "-sastoken", "-storageaccountkey", "-accountkey", "-psk", "-sharedkey"]
+    group: [qv, uv]
+    judge: password
+    regex: |-
+      (?i)(?<![\w])-(?P<key>password|pass|pwd|pw|newpassword|oldpassword|clientsecret|secret|apikey|accesskey|secretaccesskey|token|accesstoken|sastoken|storageaccountkey|accountkey|psk|sharedkey)[ \t]+(?:(?P<q>["'])(?P<qv>(?:(?!(?P=q))[^\r\n]){3,100})(?P=q)|(?P<uv>[^\s"'$\-(@\[`][^\s"'`;|&)]{2,100}))
+    tests:
+      ext: .ps1
+      match:
+        - 'Connect-AzAccount -Password "Zx9!kLm2pQ" -Credential x'
+        - 'Set-ADAccountPassword -Identity bob -NewPassword Sup3rS3cret!'
+        - 'mysqlimport -pw Hunter2Hunter'
+      nomatch:
+        - 'Invoke-Thing -Password $pw'
+        - '-Password (Read-Host -AsSecureString)'
+        - 'param([string]$Password)'
+
+  - id: cmd.net-use-credentials
+    name: "net use with inline credentials"
+    severity: high
+    category: credential
+    confidence: 0.85
+    keywords: [net use, net1 use]
+    group: [v1, v2]
+    judge: password
+    regex: |-
+      (?i)\bnet1?\s+use\s+(?:[A-Za-z]:\s+)?\\\\[^\s]+\s+(?:(?P<v1>[^\s/"'*][^\s]{2,60})\s+/user:\S+|/user:\S+\s+(?P<v2>[^\s/"'*][^\s]{2,60}))
+    tests:
+      ext: .bat
+      match:
+        - 'net use Z: \\fs01\share Zx9!kLm2pQ /user:CORP\svc_map'
+        - 'net use \\fs01\ipc$ /user:CORP\svc_map Zx9!kLm2pQ'
+      nomatch:
+        - 'net use Z: \\fs01\share /persistent:yes'
+        - 'net use Z: \\fs01\share * /user:CORP\bob'
+
+  - id: cmd.net-user-add
+    name: "net user creating / resetting an account with a password"
+    severity: high
+    category: credential
+    confidence: 0.8
+    keywords: [net user, net1 user]
+    group: val
+    judge: password
+    regex: |-
+      (?i)\bnet1?\s+user\s+(?P<user>[^\s/*"]+)\s+(?P<val>[^\s/*"][^\s]{2,60})(?=\s+/(?:add|domain|active|y|comment|expires|logonpasswordchg)|\s*$)
+    tests:
+      ext: .bat
+      match:
+        - 'net user support Zx9!kLm2pQ /add'
+        - 'net user svc_install Sup3rS3cret! /domain'
+      nomatch:
+        - 'net user bob /domain'
+        - 'net user bob * /domain'
+
+  - id: cmd.runas-style-flags
+    name: "Password flag on common admin tools (psexec/schtasks/cmdkey/sqlcmd/plink/...)"
+    severity: high
+    category: credential
+    confidence: 0.8
+    keywords: [psexec, schtasks, cmdkey, sqlcmd, osql, bcp, plink, pscp, psftp, winrs, wmic, xfreerdp, freerdp, rdesktop, sshpass, mysql, mysqldump, mysqladmin, ldapsearch, ldapmodify, ldapadd, ldapdelete, ldappasswd, smbclient, rpcclient, wget, mount, mssql-cli, pg_dump, psql, mongo, redis-cli, robocopy, runas, vncviewer, winscp, ftp, mstsc, openssl, 7z, rar, zip, ssh-keygen, keytool, certutil, pfx, net rpc, impacket, nxc, crackmapexec, evil-winrm]
+    group: [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12]
+    judge: password
+    regex: |-
+      (?i)\b(?P<tool>psexec(?:64)?|schtasks|cmdkey|sqlcmd|osql|bcp|plink|pscp|psftp|winrs|wmic|xfreerdp|freerdp|rdesktop|sshpass|mysql(?:dump|admin|import)?|ldap(?:search|modify|add|delete|passwd)|smbclient|rpcclient|wget|mount(?:\.cifs)?|mssql-cli|pg_dump|psql|mongo(?:dump|restore|sh)?|redis-cli|winscp(?:\.com)?|evil-winrm|nxc|crackmapexec|impacket-\w+|keytool|certutil|7z|openssl)(?:\.exe)?\b[^\r\n]{0,250}?(?:\s-p(?:w|ass(?:word)?)?\s+(?P<v1>"[^"\r\n]{3,60}"|'[^'\r\n]{3,60}'|[^\s"'\-][^\s"']{2,60})|\s-p(?P<v2>[^\s"'\-][^\s"']{2,60})|\s-P\s*(?P<v3>"[^"\r\n]{3,60}"|[^\s"'\-][^\s"']{2,60})|\s-w\s+(?P<v4>"[^"\r\n]{3,60}"|[^\s"'\-][^\s"']{2,60})|\s/rp\s+(?P<v5>"[^"\r\n]{3,60}"|[^\s"'/][^\s"']{2,60})|/pass(?:word)?:(?P<v6>"[^"\r\n]{3,60}"|[^\s"']{3,60})|/p:(?P<v7>"[^"\r\n]{3,60}"|[^\s"']{3,60})|--(?:http-|ftp-)?password[= ](?P<v8>"[^"\r\n]{3,60}"|'[^'\r\n]{3,60}'|[^\s"']{3,60})|-U\s*["']?[^\s%"']+%(?P<v9>[^\s"']{3,60})|\bpassword=(?P<v10>[^\s,"']{3,60})|-passin\s+pass:(?P<v11>[^\s"']{3,60})|-storepass\s+(?P<v12>[^\s"']{3,60}))
+    tests:
+      ext: .bat
+      match:
+        - 'psexec \\srv01 -u CORP\admin -p Zx9!kLm2pQ cmd'
+        - 'schtasks /create /tn x /tr y /ru CORP\svc /rp Zx9!kLm2pQ'
+        - 'cmdkey /add:srv01 /user:CORP\bob /pass:Zx9!kLm2pQ'
+        - 'sqlcmd -S sql01 -U sa -P Sup3rS3cret!'
+        - 'mysql -u root -pHunter2Hunter db'
+        - 'sshpass -p Zx9kLm2pQ7 ssh bob@srv'
+        - 'smbclient //srv/share -U bob%Zx9!kLm2pQ'
+        - 'mount -t cifs //srv/share /mnt -o username=bob,password=Zx9kLm2pQ7'
+        - 'wget --password=Zx9kLm2pQ7 ftp://srv/file'
+        - 'plink -ssh bob@srv -pw Zx9kLm2pQ7'
+      nomatch:
+        - 'mysql -u root -p'
+        - 'psexec \\srv01 -p *'
+        - 'schtasks /query /fo list'
+
+  - id: cmd.winlogon-autologon
+    name: "Windows AutoLogon password"
+    severity: critical
+    category: credential
+    confidence: 0.9
+    keywords: [defaultpassword, autoadminlogon]
+    group: [val, v2, v3]
+    judge: password
+    regex: |-
+      (?i)(?:"DefaultPassword"\s*=\s*"(?P<val>[^"\r\n]{1,100})"|DefaultPassword[^\r\n]{0,60}?\s/d\s+(?P<v2>"[^"]+"|[^\s]+)|DefaultPassword\s*=\s*(?P<v3>[^\s"]{3,60}))
+    tests:
+      ext: .reg
+      match:
+        - '"DefaultPassword"="Sup3rS3cret!"'
+        - 'reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon" /v DefaultPassword /d Zx9kLm2pQ7 /f'
+
+  - id: cmd.code-credential-call
+    name: "Credentials passed to an API call in source code"
+    severity: high
+    category: credential
+    confidence: 0.7
+    keywords: [networkcredential, pscredential, getconnection, setpassword, login(, connect(, authenticate, bind(, bind_s(, logonuser, auth=, putenv, define(, setproperty, setenv, put(, set(]
+    group: [val, v2, v3, v4, v5, v6, v7]
+    judge: password
+    exts: [".cs", ".vb", ".java", ".py", ".js", ".ts", ".php", ".rb", ".ps1", ".psm1", ".vbs", ".go", ".groovy", ".kt", ".pl", ".aspx", ".asp", ".jsp", ".ashx", ".cshtml", ".txt", ".bak", ".old"]
+    regex: |-
+      (?i)(?:NetworkCredential\(\s*(?:["'][^"']*["']|\w+)\s*,\s*["'](?P<val>[^"'\r\n]{3,100})["']|PSCredential\(\s*["'][^"']+["']\s*,\s*["'](?P<v2>[^"'\r\n]{3,100})["']|getConnection\(\s*["'][^"']+["']\s*,\s*["'][^"']*["']\s*,\s*["'](?P<v3>[^"'\r\n]{3,100})["']|\bauth\s*=\s*\(\s*["'][^"']+["']\s*,\s*["'](?P<v4>[^"'\r\n]{3,100})["']\s*\)|\.(?:login|logon|connect|authenticate|bind|simple_bind_s|LogonUser)\(\s*["'][^"'\r\n]*["']\s*,\s*["'](?P<v5>[^"'\r\n]{3,100})["']|(?:define|putenv|setenv|setProperty|put|set)\(\s*["'][\w.\-]*@{PASS}[\w.\-]*["']\s*,\s*["'](?P<v6>[^"'\r\n]{3,100})["']|\bset(?:User)?Password\(\s*["'](?P<v7>[^"'\r\n]{3,100})["'])
+    tests:
+      ext: .cs
+      match:
+        - 'new NetworkCredential("svc_app", "Zx9!kLm2pQ")'
+        - 'DriverManager.getConnection("jdbc:mysql://db/app", "root", "Sup3rS3cret")'
+        - "define('DB_PASSWORD', 'Zx9kLm2pQ7');"
+        - 'conn.simple_bind_s("cn=admin,dc=corp", "Zx9!kLm2pQ")'
+        - 'r = requests.get(url, auth=("bob", "Zx9kLm2pQ7"))'
+      nomatch:
+        - 'new NetworkCredential(user, pass)'
+        - 'getConnection("jdbc:x", "u", "")'
+
+  # =================================================================== Active Directory / Windows specific
+  - id: ad.gpp-cpassword
+    name: "Group Policy Preferences cpassword (MS14-025)"
+    severity: critical
+    category: credential
+    confidence: 0.97
+    keywords: [cpassword]
+    group: val
+    validators: [gpp_cpassword]
+    regex: |-
+      (?i)\b(?:new)?cpassword\s*=\s*["'](?P<val>[A-Za-z0-9+/]{8,}={0,2})["']
+    hint: "SYSVOL cpasswords decrypt with a key Microsoft published. Rotate the account and remove the preference item."
+    tests:
+      ext: .xml
+      match:
+        - '<Properties action="U" userName="localadmin" cpassword="edBSHOwhZLTjt/QS9FeIcJ83mjWA98gw9guKOhJOdcqh+ZGMeXOsQbCpZ3xUjTLfCuNH8pG5aSVYdYw/NglVmQ" />'
+      nomatch:
+        - '<Properties cpassword="" />'
+
+  - id: ad.unattend-password
+    name: "Windows unattend / sysprep password"
+    severity: critical
+    category: credential
+    confidence: 0.92
+    keywords: ["<value>", "plaintext"]
+    group: val
+    validators: [unattend_password]
+    regex: |-
+      (?is)<(?:Administrator|User|Domain)?Password>\s*<Value>(?P<val>[^<]{4,300})</Value>\s*(?:<PlainText>(?P<pt>true|false)</PlainText>)?
+    tests:
+      ext: .xml
+      match:
+        - '<AdministratorPassword><Value>Zx9!kLm2pQ</Value><PlainText>true</PlainText></AdministratorPassword>'
+        - '<AutoLogon><Password><Value>UABhAHMAcwB3ADAAcgBkADEAMgAzAAAAUABhAHMAcwB3AG8AcgBkAA==</Value><PlainText>false</PlainText></Password></AutoLogon>'
+
+  - id: ad.mdt-bootstrap-password
+    name: "MDT / deployment-share credential variable"
+    severity: critical
+    category: credential
+    confidence: 0.9
+    keywords: [userpassword, domainadminpassword, joindomainpassword, osddomainpassword, osdjoinpassword, adminpassword, backuppassword]
+    group: val
+    judge: password
+    regex: |-
+      (?im)^[ \t]*(?P<key>UserPassword|DomainAdminPassword|JoinDomainPassword|OSDDomainPassword|OSDJoinPassword|AdminPassword|ComputerBackupLocationPass|BackupPassword|SLShareDynamicLoggingPassword|WSUSPassword|OSDNetworkPassword|DomainPassword)[ \t]*=[ \t]*(?P<val>[^\r\n;]{3,80}?)[ \t]*\r?$
+    tests:
+      ext: .ini
+      match:
+        - 'UserPassword=Zx9!kLm2pQ'
+        - 'DomainAdminPassword=Sup3rS3cret!'
+      nomatch:
+        - 'UserPassword='
+
+  - id: ad.machine-key
+    name: "ASP.NET machineKey (ViewState deserialization key)"
+    severity: high
+    category: key
+    confidence: 0.9
+    keywords: [machinekey]
+    group: val
+    regex: |-
+      (?is)<machineKey\s[^>]*?(?:validationKey|decryptionKey)\s*=\s*["'](?P<val>[0-9A-Fa-f]{32,})["']
+    hint: "Static machine keys let an attacker forge ViewState / auth cookies and reach RCE on the web app."
+    tests:
+      ext: .config
+      match:
+        - '<machineKey validationKey="B1E16AD5E4E8DBF9B8A4E0E4F4F0AD3A2B2D5C0D1E2F3A4B5C6D7E8F9A0B1C2D" decryptionKey="AB12CD34EF56AB12CD34EF56AB12CD34EF56AB12CD34EF56" />'
+      nomatch:
+        - '<machineKey validationKey="AutoGenerate,IsolateApps" decryptionKey="AutoGenerate,IsolateApps" />'
+
+  - id: ad.vnc-password
+    name: "VNC password (reversible DES with a public key)"
+    severity: high
+    category: credential
+    confidence: 0.85
+    keywords: [password]
+    exts: [".ini", ".vnc", ".reg", ".txt", ".conf", ""]
+    path: 'vnc'
+    group: val
+    regex: |-
+      (?im)^\s*"?(?:password|passwd|vncpass(?:word)?)"?\s*[=:]\s*"?(?:hex:)?(?P<val>[0-9A-Fa-f]{16})"?\s*$
+    tests:
+      ext: .ini
+      match: []
+      nomatch:
+        - 'password=0123456789abcdef'
+
+  - id: ad.rdp-saved-password
+    name: "RDP file with a saved password blob"
+    severity: high
+    category: credential
+    confidence: 0.9
+    keywords: ["password 51:b:"]
+    exts: [".rdp", ".txt", ""]
+    group: val
+    regex: |-
+      (?im)^\s*password 51:b:(?P<val>[0-9A-Fa-f]{20,})
+    hint: "DPAPI blob - decryptable by the saving user (or via the domain DPAPI backup key). Usually sits next to username:s: and full address:s:."
+    tests:
+      ext: .rdp
+      match:
+        - 'password 51:b:01000000d08c9ddf0115d1118c7a00c04fc297eb01000000'
+
+  - id: ad.winscp-password
+    name: "WinSCP saved session password (reversible)"
+    severity: high
+    category: credential
+    confidence: 0.9
+    keywords: [winscp, "password="]
+    exts: [".ini", ".reg", ".txt"]
+    path: 'winscp'
+    group: val
+    regex: |-
+      (?im)^\s*"?Password"?\s*[=:]\s*"?(?P<val>[0-9A-F]{20,})"?\s*$
+    tests:
+      ext: .ini
+      match: []
+
+  - id: ad.ansible-vault
+    name: "Ansible Vault encrypted blob"
+    severity: medium
+    category: vault
+    confidence: 0.9
+    keywords: [ansible_vault]
+    group: 0
+    regex: |-
+      \$ANSIBLE_VAULT;1\.[12];AES256(?:;[\w\-]+)?
+    hint: "AES-256 encrypted; crack offline with ansible2john if the vault password is weak. The vault password file may sit nearby."
+    tests:
+      ext: .yml
+      match:
+        - '$ANSIBLE_VAULT;1.1;AES256'
+
+  # =================================================================== key material
+  - id: key.private-key
+    name: "Private key"
+    severity: critical
+    category: key
+    confidence: 0.95
+    keywords: ["-----begin"]
+    group: 0
+    validators: [private_key]
+    max_matches: 5
+    regex: |-
+      -----BEGIN (?:[A-Z0-9]+ ){0,3}PRIVATE KEY(?: BLOCK)?-----(?:[\s\S]|\\n|\\r){40,16000}?-----END (?:[A-Z0-9]+ ){0,3}PRIVATE KEY(?: BLOCK)?-----
+    hint: "Unencrypted keys are usable as-is. Rotate the key pair and find where it is trusted (authorized_keys, TLS, code-signing, VPN)."
+    tests:
+      ext: .pem
+      match:
+        - "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAxQz0d7y1m3aD0fW3kqL8Tn4bV9rJq2uXo5pYh6sZc1Nw8EtKfG7\nHj2LmQxVbN4cT9rYuP0aSdFgHjKlZxCvBnMqWeRtYuIoPaSdFgHjKlZxCvBnMqWeRtY\n-----END RSA PRIVATE KEY-----"
+      nomatch:
+        - '-----BEGIN PRIVATE KEY----- ... -----END PRIVATE KEY-----'
+
+  - id: key.private-key-header
+    name: "Private key header (body truncated or split)"
+    severity: high
+    category: key
+    confidence: 0.55
+    keywords: ["-----begin"]
+    group: 0
+    regex: |-
+      -----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----
+    tests:
+      ext: .txt
+      match:
+        - '-----BEGIN RSA PRIVATE KEY-----'
+
+  - id: key.putty-ppk
+    name: "PuTTY private key file"
+    severity: critical
+    category: key
+    confidence: 0.95
+    keywords: [putty-user-key-file]
+    group: 0
+    regex: |-
+      PuTTY-User-Key-File-\d:\s*[\w\-]+\r?\nEncryption:\s*(?P<enc>\w+)
+    validators: [putty_key]
+    tests:
+      ext: .ppk
+      match:
+        - "PuTTY-User-Key-File-3: ssh-rsa\nEncryption: none"
+
+  - id: key.pkcs12-pem-cert-bundle
+    name: "Certificate bundle that also carries a private key"
+    severity: high
+    category: key
+    confidence: 0.5
+    keywords: ["-----begin certificate"]
+    group: 0
+    max_matches: 1
+    regex: |-
+      -----BEGIN CERTIFICATE-----[\s\S]{100,12000}?-----END CERTIFICATE-----[\s\S]{0,400}?-----BEGIN [A-Z ]*PRIVATE KEY-----
+    tests:
+      ext: .pem
+      match: []
+
+  - id: key.kube-client-key
+    name: "Kubernetes client key / token in kubeconfig"
+    severity: critical
+    category: cloud
+    confidence: 0.9
+    keywords: [client-key-data, client-certificate-data]
+    group: val
+    regex: |-
+      (?im)^\s*client-key-data:\s*(?P<val>[A-Za-z0-9+/=]{100,})
+    tests:
+      ext: .yml
+      match: []
+
+  # =================================================================== cloud / API tokens that gitleaks misses or gets wrong for shares
+  - id: cloud.aws-secret-access-key
+    name: "AWS secret access key"
+    severity: critical
+    category: cloud
+    confidence: 0.75
+    keywords: [aws, secret_access_key, secretaccesskey, secret-access-key]
+    group: val
+    entropy: 4.0
+    boost: [akia, asia, aws_access_key_id, access_key_id, accesskeyid]
+    allow_regexes: ['^[A-Za-z]+$', '^[0-9a-f]{40}$']
+    regex: |-
+      (?i)(?:aws_?secret_?(?:access_?)?key|secret_?access_?key|secretaccesskey|aws.{0,25}?secret.{0,15}?)["'\]]{0,2}\s*(?:=|:|=>|\s)\s*["']?(?P<val>[A-Za-z0-9/+=]{40})(?![A-Za-z0-9/+=])
+    tests:
+      ext: .ini
+      match:
+        - 'aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYzXx9Qk2Lm3'
+      nomatch:
+        - 'aws_secret_access_key = ${AWS_SECRET}'
+
+  - id: cloud.azure-storage-connection
+    name: "Azure Storage / Service Bus connection string"
+    severity: critical
+    category: cloud
+    confidence: 0.95
+    keywords: [accountkey, sharedaccesskey]
+    group: val
+    regex: |-
+      (?i)(?:AccountKey|SharedAccessKey)=(?P<val>[A-Za-z0-9+/]{43}=|[A-Za-z0-9+/]{86}==)
+    validators: [azure_storage_key]
+    tests:
+      ext: .config
+      match: []
+
+  - id: cloud.azure-sas-token
+    name: "Azure SAS token"
+    severity: high
+    category: cloud
+    confidence: 0.9
+    keywords: [sig=]
+    group: val
+    regex: |-
+      (?i)[?&]sv=\d{4}-\d{2}-\d{2}&[^\s"'<>]{0,300}?[?&]sig=(?P<val>[A-Za-z0-9%+/=]{40,})
+    tests:
+      ext: .txt
+      match:
+        - 'https://corp.blob.core.windows.net/c?sv=2021-06-08&ss=b&srt=co&sp=rwl&se=2030-01-01&sig=Zx9kLm2pQ7wRt3Vb8Nc5Yd1HjF6sAeUoZx9kLm2pQ7w%3D'
+
+  - id: cloud.docker-auth
+    name: "Docker registry credential (config.json auth)"
+    severity: high
+    category: cloud
+    confidence: 0.85
+    keywords: ['"auths"', '"auth"']
+    group: val
+    validators: [basic_auth_b64]
+    regex: |-
+      (?i)"auth"\s*:\s*"(?P<val>[A-Za-z0-9+/]{12,}={0,2})"
+    tests:
+      ext: .json
+      match:
+        - '"auths": {"registry.corp.local": {"auth": "c3ZjX2J1aWxkOlp4OWtMbTJwUTc="}}'
+
+  - id: cloud.npmrc-token
+    name: ".npmrc registry auth token / password"
+    severity: high
+    category: token
+    confidence: 0.9
+    keywords: [_authtoken, _auth, _password]
+    group: val
+    regex: |-
+      (?im)^\s*(?://[^\s:]+/:)?_(?:authToken|auth|password)\s*=\s*(?P<val>[^\s"']{8,})
+    allow_regexes: ['^\$\{', '^\$[A-Z_]+$']
+    tests:
+      ext: .npmrc
+      match:
+        - '//registry.corp.local/:_authToken=Zx9kLm2pQ7wRt3Vb8Nc5'
+      nomatch:
+        - '//registry.corp.local/:_authToken=${NPM_TOKEN}'
+
+  - id: cloud.http-auth-header
+    name: "Authorization header with credentials"
+    severity: high
+    category: token
+    confidence: 0.85
+    keywords: [authorization]
+    group: val
+    validators: [basic_auth_b64]
+    regex: |-
+      (?i)\bauthorization["']?\s*[:=,]\s*["']?basic\s+(?P<val>[A-Za-z0-9+/]{8,}={0,2})
+    tests:
+      ext: .txt
+      match:
+        - 'Authorization: Basic c3ZjX2J1aWxkOlp4OWtMbTJwUTc='
+
+  - id: cloud.bearer-token
+    name: "Bearer token"
+    severity: high
+    category: token
+    confidence: 0.75
+    keywords: [bearer]
+    group: val
+    entropy: 3.5
+    regex: |-
+      (?i)\bauthorization["']?\s*[:=,]\s*["']?bearer\s+(?P<val>[A-Za-z0-9\-._~+/]{20,}=*)
+    allow_regexes: ['^\$', '^\{', '^<', '^(?:token|your|xxx)']
+    tests:
+      ext: .txt
+      match:
+        - 'Authorization: Bearer Zx9kLm2pQ7wRt3Vb8Nc5Yd1HjF6sAeUo'
+      nomatch:
+        - 'Authorization: Bearer $TOKEN'
+
+  - id: cloud.jwt
+    name: "JSON Web Token"
+    severity: medium
+    category: token
+    confidence: 0.8
+    keywords: [eyj]
+    group: val
+    validators: [jwt]
+    regex: |-
+      \b(?P<val>eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{10,})
+    tests:
+      ext: .txt
+      match:
+        - 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c'
+
+  # =================================================================== network gear & infra
+  - id: net.cisco-type7
+    name: "Cisco type 7 password (trivially reversible)"
+    severity: high
+    category: credential
+    confidence: 0.9
+    keywords: [" 7 "]
+    group: val
+    regex: |-
+      (?im)\b(?:password|secret|key|key-string)\s+7\s+(?P<val>[0-9A-F]{6,})\b
+    tests:
+      ext: .cfg
+      match:
+        - 'username admin password 7 094F471A1A0A'
+        - ' password 7 02050D480809'
+  - id: net.cisco-secret-hash
+    name: "Cisco type 5/8/9 secret hash (crackable)"
+    severity: high
+    category: hash
+    confidence: 0.9
+    keywords: [secret]
+    group: val
+    regex: |-
+      (?im)\b(?:enable\s+)?secret\s+(?:5|8|9)\s+(?P<val>\$[0-9]\$[^\s]{8,})
+    tests:
+      ext: .cfg
+      match:
+        - 'enable secret 5 $1$mERr$hx5rVt7rPNoS4wqbXKX7m0'
+  - id: net.cisco-clear-password
+    name: "Cleartext password in network device config"
+    severity: critical
+    category: credential
+    confidence: 0.85
+    keywords: [password, secret, key-string]
+    group: val
+    judge: password
+    regex: |-
+      (?im)^\s*(?:enable\s+(?:password|secret)|username\s+\S+(?:\s+privilege\s+\d+)?\s+(?:password|secret)|password|snmp-server\s+host\s+\S+\s+(?:version\s+\S+\s+)?|key-string|set\s+(?:password|passwd))\s+(?:0\s+)?(?P<val>(?!7\s|5\s|8\s|9\s)[^\s]{3,64})\s*$
+    tests:
+      ext: .cfg
+      match:
+        - 'enable password Sup3rS3cret'
+        - 'username admin privilege 15 password Zx9kLm2pQ7'
+      nomatch:
+        - 'username admin password 7 094F471A1A0A'
+        - 'password 0'
+  - id: net.snmp-community
+    name: "SNMP community string"
+    severity: medium
+    category: credential
+    confidence: 0.7
+    keywords: [snmp]
+    group: val
+    regex: |-
+      (?im)^\s*snmp-server\s+community\s+(?P<val>\S{3,64})(?:\s+(?:RW|RO|view\s+\S+|\d+))?
+    allow_regexes: ['^(?:public|private)$']
+    tests:
+      ext: .cfg
+      match:
+        - 'snmp-server community Zx9kLm2pQ7 RW'
+      nomatch:
+        - 'snmp-server community public RO'
+  - id: net.snmp-community-rw
+    name: "SNMP read-write community string"
+    severity: high
+    category: credential
+    confidence: 0.85
+    keywords: [snmp]
+    group: val
+    regex: |-
+      (?im)^\s*snmp-server\s+community\s+(?P<val>\S{3,64})\s+(?:view\s+\S+\s+)?RW\b
+    tests:
+      ext: .cfg
+      match:
+        - 'snmp-server community Zx9kLm2pQ7 RW'
+  - id: net.wifi-psk
+    name: "Wi-Fi pre-shared key"
+    severity: medium
+    category: credential
+    confidence: 0.8
+    keywords: [keymaterial, wpa_passphrase, psk, wpa-psk, wireless-password]
+    group: [v1, v2, v3]
+    judge: password
+    regex: |-
+      (?i)(?:<keyMaterial>(?P<v1>[^<\s]{8,63})</keyMaterial>|\bpsk\s*=\s*"(?P<v2>[^"\r\n]{8,63})"|\bwpa[_\-]?(?:psk|passphrase)\s*[=:]\s*"?(?P<v3>[^\s"]{8,63}))
+    tests:
+      ext: .xml
+      match:
+        - '<sharedKey><keyType>passPhrase</keyType><protected>false</protected><keyMaterial>Zx9kLm2pQ7wRt3</keyMaterial></sharedKey>'
+  - id: net.sql-password-literal
+    name: "SQL statement with a password literal"
+    severity: high
+    category: credential
+    confidence: 0.85
+    keywords: [identified by, with password, password =, "@rmtpassword", alter login, create login, create user, set password]
+    group: [val, v2, v3, v4]
+    judge: password
+    regex: |-
+      (?is)(?:\b(?:CREATE|ALTER)\s+(?:USER|LOGIN|ROLE)\b[^;]{0,200}?(?:WITH\s+PASSWORD|PASSWORD|IDENTIFIED\s+BY)\s*=?\s*N?'(?P<val>[^'\r\n]{3,100})'|@rmtpassword\s*=\s*N?'(?P<v2>[^'\r\n]{3,100})'|\bIDENTIFIED\s+(?:BY|WITH\s+\w+\s+BY)\s+'(?P<v3>[^'\r\n]{3,100})'|\bSET\s+PASSWORD(?:\s+FOR\s+\S+)?\s*=\s*(?:PASSWORD\()?'(?P<v4>[^'\r\n]{3,100})')
+    tests:
+      ext: .sql
+      match:
+        - "CREATE LOGIN svc_app WITH PASSWORD = 'Zx9!kLm2pQ', CHECK_POLICY = OFF;"
+        - "GRANT ALL ON *.* TO 'app'@'%' IDENTIFIED BY 'Zx9kLm2pQ7';"
+        - "EXEC sp_addlinkedsrvlogin @rmtsrvname='x', @rmtuser='sa', @rmtpassword='Sup3rS3cret'"
+
+  # =================================================================== hashes and credential dumps
+  - id: hash.ntlm-dump
+    name: "NTLM hash dump (secretsdump / pwdump format)"
+    severity: critical
+    category: hash
+    confidence: 0.95
+    keywords: [":::"]
+    group: val
+    validators: [ntlm_pair]
+    collapse: true
+    regex: |-
+      (?m)^(?P<user>[^\s:]{1,80}):(?P<rid>\d{1,10}):(?P<lm>[0-9a-fA-F]{32}):(?P<val>[0-9a-fA-F]{32}):::
+    tests:
+      ext: .txt
+      match:
+        - 'Administrator:500:aad3b435b51404eeaad3b435b51404ee:8846f7eaee8fb117ad06bdd830b7586c:::'
+        - 'CORP\svc_sql:1105:aad3b435b51404eeaad3b435b51404ee:2b576acbe6bcfda7294d6bd18041b8fe:::'
+  - id: hash.netntlm
+    name: "Captured NetNTLMv1/v2 challenge-response"
+    severity: high
+    category: hash
+    confidence: 0.9
+    keywords: ["::"]
+    group: 0
+    collapse: true
+    regex: |-
+      (?m)^[^\s:]{1,64}::[^\s:]{0,64}:(?:[0-9a-fA-F]{16}:[0-9a-fA-F]{32}:[0-9a-fA-F]{32,}|[0-9a-fA-F]{48}:[0-9a-fA-F]{48}:[0-9a-fA-F]{16})
+    tests:
+      ext: .txt
+      match:
+        - 'bob::CORP:1122334455667788:0123456789ABCDEF0123456789ABCDEF:010100000000000000112233445566778899AABBCCDDEEFF'
+  - id: hash.kerberos
+    name: "Kerberos roast hash / ticket hash"
+    severity: high
+    category: hash
+    confidence: 0.95
+    keywords: ["$krb5", "$dcc2$", "$mscash2$"]
+    group: 0
+    collapse: true
+    regex: |-
+      (?i)\$(?:krb5(?:tgs|asrep|pa|asreq)|dcc2|mscash2)\$[^\s]{20,}
+    tests:
+      ext: .txt
+      match:
+        - '$krb5tgs$23$*svc_sql$CORP.LOCAL$MSSQLSvc/sql01*$aabbccddeeff00112233445566778899$aabbccddeeff00112233445566778899aabbccddeeff'
+  - id: hash.unix-crypt
+    name: "Unix crypt / bcrypt / SHA-crypt password hash"
+    severity: high
+    category: hash
+    confidence: 0.85
+    keywords: ["$1$", "$2a$", "$2b$", "$2y$", "$5$", "$6$", "$y$", "$7$", "$argon2"]
+    group: 0
+    collapse: true
+    regex: |-
+      (?<![\w$])\$(?:1|2[abxy]?|5|6|y|7|argon2(?:id|i|d))\$[./A-Za-z0-9$,=\-+]{12,}
+    allow_match_regexes: ['\$6\$\$?\w{0,3}\$?$']
+    tests:
+      ext: .txt
+      match:
+        - 'root:$6$Zx9kLm2p$QwErTyUiOpAsDfGhJkLzXcVbNmQwErTyUiOpAsDfGhJkLzXcVbNmQwErTyUiOpAsDfGhJkLz:19000:0:99999:7:::'
+        - '$2y$10$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234'
+  - id: hash.htpasswd
+    name: "htpasswd entry"
+    severity: high
+    category: hash
+    confidence: 0.85
+    keywords: ["$apr1$", "{sha}", "$2y$", "$2a$"]
+    group: 0
+    collapse: true
+    regex: |-
+      (?m)^[\w.\-@]{1,64}:(?:\$apr1\$[./A-Za-z0-9$]{8,}|\{SHA\}[A-Za-z0-9+/=]{20,}|\$2[aby]\$[./A-Za-z0-9$]{50,})$
+    tests:
+      ext: .htpasswd
+      match:
+        - 'admin:$apr1$Zx9kLm2p$QwErTyUiOpAsDfGhJkLz.1'
+  - id: hash.mssql
+    name: "MSSQL password hash"
+    severity: high
+    category: hash
+    confidence: 0.9
+    keywords: ["0x0100", "0x0200"]
+    group: 0
+    collapse: true
+    regex: |-
+      (?i)\b0x0[12]00[0-9A-F]{8}[0-9A-F]{80,128}\b
+    tests:
+      ext: .sql
+      match:
+        - '0x0100A1B2C3D4AABBCCDDEEFF00112233445566778899AABBCCDDEEFF00112233445566778899AABBCCDDEEFF00112233445566778899AABBCCDD'
+  - id: hash.mysql
+    name: "MySQL password hash"
+    severity: medium
+    category: hash
+    confidence: 0.75
+    keywords: [mysql, authentication_string, identified by password, password]
+    group: val
+    collapse: true
+    regex: |-
+      (?i)(?:authentication_string|identified\s+by\s+password|password\s*=\s*)['"\s]*(?P<val>\*[0-9A-F]{40})\b
+    tests:
+      ext: .sql
+      match:
+        - "IDENTIFIED BY PASSWORD '*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19'"
+  - id: hash.ldap-ssha
+    name: "LDAP salted hash"
+    severity: high
+    category: hash
+    confidence: 0.85
+    keywords: ["{ssha", "{sha", "{crypt", "{md5", "{pbkdf2"]
+    group: 0
+    collapse: true
+    regex: |-
+      (?i)\{(?:S?SHA(?:256|384|512)?|SMD5|MD5|CRYPT|PBKDF2(?:-SHA\d+)?)\}[A-Za-z0-9+/=$.\-]{20,}
+    tests:
+      ext: .ldif
+      match:
+        - 'userPassword: {SSHA}Zx9kLm2pQ7wRt3Vb8Nc5Yd1HjF6sAeUoZx9k'
+
+  - id: cred.email-password-list
+    name: "Credential list (email:password lines)"
+    severity: medium
+    category: credential
+    confidence: 0.5
+    group: 0
+    keywords: ["@"]
+    collapse: true
+    density: 5
+    regex: |-
+      (?m)^[ \t]*[\w.+\-]{2,64}@[\w\-]+(?:\.[\w\-]+)+[ \t]*[:;,|][ \t]*(?!http)[^\s:;,|]{5,60}[ \t]*$
+    tests:
+      ext: .txt
+      match:
+        - 'bob.smith@corp.local:Zx9!kLm2pQ'
+      nomatch:
+        - 'bob.smith@corp.local:https'
+
+  # =================================================================== optional / deep
+  - id: entropy.free-floating
+    name: "High-entropy string (no keyword context)"
+    severity: medium
+    category: token
+    confidence: 0.35
+    optional: true
+    group: val
+    judge: token
+    entropy: 4.5
+    max_matches: 5
+    regex: |-
+      (?<![\w+/=\-])(?P<val>[A-Za-z0-9+/_\-]{32,128}={0,2})(?![\w+/=\-])
+    tests:
+      ext: .txt
+      match: []

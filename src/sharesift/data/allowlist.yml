@@ -1,0 +1,240 @@
+# False-positive controls shared by every content rule.
+#
+# placeholder_values / placeholder_patterns : captured secret is dropped outright.
+#   Seeded from the gitleaks global allowlist (MIT) plus detect-secrets-style
+#   heuristics and the placeholders that real-world docs/templates use.
+# weak_defaults : values that ARE reported (they're real passwords all the time
+#   in AD estates) but at reduced confidence and tagged "default/weak".
+# low_signal_paths : file lives somewhere docs/samples/vendor code live.
+# high_signal_paths: file lives where ops people keep real credentials.
+# ignore_line_tags : a line containing one of these is an accepted/known secret.
+allowlist:
+  placeholder_values:
+    - ""
+    - "null"
+    - "none"
+    - "nil"
+    - "undefined"
+    - "true"
+    - "false"
+    - "n/a"
+    - "na"
+    - "tbd"
+    - "todo"
+    - "redacted"
+    - "removed"
+    - "hidden"
+    - "masked"
+    - "empty"
+    - "blank"
+    - "string"
+    - "securestring"
+    - "system.string"
+    - "text"
+    - "value"
+    - "example"
+    - "sample"
+    - "dummy"
+    - "placeholder"
+    - "yourpassword"
+    - "your_password"
+    - "your-password"
+    - "yourpasswordhere"
+    - "your_password_here"
+    - "your-password-here"
+    - "your_secret_here"
+    - "your_api_key"
+    - "your-api-key"
+    - "your_api_key_here"
+    - "yoursecret"
+    - "insert_password_here"
+    - "enter_password"
+    - "enterpassword"
+    - "enter_your_password"
+    - "password_here"
+    - "pass_here"
+    - "<password>"
+    - "<pass>"
+    - "<secret>"
+    - "<token>"
+    - "<key>"
+    - "password"
+    - "pass"
+    - "pwd"
+    - "passwd"
+    - "secret"
+    - "token"
+    - "apikey"
+    - "api_key"
+    - "api-key"
+    - "xxxxxx"
+    - "012345"
+    - "014df517-39d1-4453-b7b3-9930c563627c"
+    - "abcdefghijklmnopqrstuvwxyz"
+    - "0123456789abcdef"
+    - "00000000-0000-0000-0000-000000000000"
+    - "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+  placeholder_patterns:
+    # gitleaks global allowlist
+    - '^(?:true|false|null)$'
+    - '^(?:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\*+|\.+|_+|#+|-+|0+|1+|9+)$'
+    - '^\$(?:\d+|\{\d+\})$'
+    - '^\$\{?\{?[ \t]*[A-Za-z_][\w.:\-]*[ \t]*\}?\}?$'          # $VAR ${VAR} ${{ secrets.X }}
+    - '^\{\{[ \t]*[\w ().|\-]+[ \t]*\}\}$'                     # {{ template }}
+    - '^%[A-Za-z_][\w]*%$'                                      # %VAR%
+    - '^%[+\-# 0]?[bcdeEfFgGoOpqstTUvxX]$'                      # printf format
+    - '^\{[A-Za-z_][\w.\-]*\}$'                              # {DB_PASS}
+    - '^\{\d{0,2}\}$'                                           # {0}
+    - '^@[A-Za-z_]+@$'                                          # @TOKEN@ build-time substitution
+    - '^<[^<>]{1,40}>$'                                         # <password>
+    - '^\[[A-Za-z _\-]{3,40}\]$'                                # [PASSWORD]
+    - '^\(.*\)$'
+    - '^\$\(.+\)$'                                              # $(command)
+    - '^(?:\$env:|\$\{env:|\$args\[|\$_\.|\$input|\$psboundparameters|\$script:|\$global:|\$using:)'
+    - '^[*x#]{4,}$'
+    - '^(?:x{2,}[-_.]?){2,}$'
+    - '^(?:your|my|the|some|an?|enter|insert|put|type|set|add)[_ \-.]?(?:\w+[_ \-.]?){0,3}(?:here|goes)$'
+    - '^(?:your|my)[_ \-.]?(?:\w+[_ \-.]?){0,3}(?:password|pass|secret|token|key|passphrase)$'
+    - '^(?:change|replace)[_ \-.]?(?:me|this|it|with)\w*$'
+    - '^(?:xxx+|\.\.\.|…)$'
+    - '^/(?:bin|etc|home|opt|tmp|usr|var)/[\w ./\-]+$'          # unix path
+    - '^[A-Za-z]:\\[\w ./\\\-]+$'                               # windows path
+    - '^https?://[^@\s]+$'                                      # URL without credentials
+    - '^(?:[A-Za-z_][\w]*)(?:\.[A-Za-z_][\w]*){1,}$'            # a.b.c identifier (code reference)
+  # UI strings / validation messages that sit next to 'password' in app code and docs
+  ui_words:
+    [required, invalid, incorrect, expired, mismatch, mismatched, empty, wrong, error, missing, enter, confirm, confirmation, forgot, forgotten, reset,
+     change, changed, minimum, maximum, characters, complex, complexity, policy, strength, label, hint, show, hide, toggle, visible, input, field, title,
+     button, submit, login, logon, signin, optional, length, expires, expiration, never, always, must, should, will, cannot, entered, typed, supplied,
+     provided, protected, encrypted, hashed, stored, reused, history, lockout, locked, secure, strong, weak, new, old, current, again, below, above,
+     here, there, this, that, with, from, your, their, user, users, admin, account, accounts, group, policy, manager, management, windows, domain,
+     the, and, for, are, was, were, not, has, have, been, being, can, may, use, used, using, set, get, see, per, via]
+  weak_defaults:
+    - "password1"
+    - "password123"
+    - "password!"
+    - "p@ssw0rd"
+    - "p@ssword"
+    - "p@ssw0rd1"
+    - "passw0rd"
+    - "pa$$w0rd"
+    - "pa55word"
+    - "changeme"
+    - "change_me"
+    - "admin"
+    - "admin123"
+    - "administrator"
+    - "root"
+    - "toor"
+    - "letmein"
+    - "welcome"
+    - "welcome1"
+    - "welcome123"
+    - "qwerty"
+    - "qwerty123"
+    - "123456"
+    - "12345678"
+    - "123456789"
+    - "1qaz2wsx"
+    - "iloveyou"
+    - "default"
+    - "test"
+    - "test123"
+    - "guest"
+    - "secret"
+    - "secret123"
+    - "abc123"
+    - "temp"
+    - "temp123"
+    - "summer2024"
+    - "winter2024"
+    - "spring2024"
+    - "autumn2024"
+    - "summer2025"
+    - "winter2025"
+    - "spring2025"
+    - "autumn2025"
+    - "summer2026"
+    - "winter2026"
+  ignore_line_tags:
+    - "sharesift:allow"
+    - "gitleaks:allow"
+    - "pragma: allowlist secret"
+    - "trufflehog:ignore"
+    - "nosec"
+    - "noqa: secret"
+  low_signal_paths:
+    # documentation, samples, tests and vendored code carry lots of fake secrets
+    - '[\\/](?:tests?|testing|specs?|__tests__|testdata|fixtures?|samples?|examples?|demos?|mocks?|stubs?)[\\/]'
+    - '[\\/](?:docs?|documentation|manuals?|help|tutorials?|man|javadoc|apidocs)[\\/]'
+    - '[\\/](?:node_modules|bower_components|site-packages|vendor|third[_\- ]?party|3rdparty|packages|\.nuget|\.m2|\.gradle|wwwroot[\\/]lib)[\\/]'
+    - '[\\/]windows[\\/](?:winsxs|servicing|installer|assembly|microsoft\.net|system32|syswow64)[\\/]'
+    - '\.(?:sample|example|template|dist|default|tmpl|skel|orig)$'
+    - '(?:^|[\\/])(?:readme|license|licence|changelog|contributing|notice)(?:\.[a-z]+)?$'
+    - '\.min\.(?:js|css)$'
+    - '\.(?:d\.ts|map)$'
+  high_signal_paths:
+    - '[\\/](?:scripts?|deploy(?:ment)?|install(?:ers?|ation)?|setup|backups?|admin(?:istration|istrators?)?|infra(?:structure)?|ops|devops|sysadmin|it|helpdesk|service[_ ]?accounts?|automation|jobs?|cron|ansible|terraform|k8s|kube|docker|jenkins|build|migration|vpn|netlogon|sysvol|prod(?:uction)?|secrets?|creds?|credentials?|passwords?|keys?|certs?|private)[\\/]'
+    - '[\\/](?:config|configs|conf|cfg|settings|environment|env)[\\/]'
+  # extensions whose content is prose rather than code/config: password-in-prose
+  # rules apply here and quoting rules are looser.
+  doc_like_exts:
+    - ".txt"
+    - ".md"
+    - ".rtf"
+    - ".doc"
+    - ".docx"
+    - ".dot"
+    - ".odt"
+    - ".xls"
+    - ".xlsx"
+    - ".xlsm"
+    - ".csv"
+    - ".ppt"
+    - ".pptx"
+    - ".pdf"
+    - ".msg"
+    - ".eml"
+    - ".one"
+    - ".html"
+    - ".htm"
+
+discard:
+  # directories nothing interesting lives in (or that are enormous and noisy).
+  dirs:
+    - '[\\/]node_modules(?:[\\/]|$)'
+    - '[\\/]bower_components(?:[\\/]|$)'
+    - '[\\/]site-packages(?:[\\/]|$)'
+    - '[\\/]lib[\\/]python[\d.]+[\\/]'
+    - '[\\/]python\d*[\\/]lib(?:[\\/]|$)'
+    - '[\\/]vendor[\\/](?:bundle|cache)(?:[\\/]|$)'
+    - '[\\/]\.git[\\/](?:objects|logs|refs|hooks|info)(?:[\\/]|$)'
+    - '[\\/]winsxs(?:[\\/]|$)'
+    - '[\\/]windows[\\/](?:servicing|assembly|installer|fonts|diagnostics|immersivecontrolpanel|systemapps|syswow64|system32|microsoft\.net|debug|inf|logs|temp|softwaredistribution)(?:[\\/]|$)'
+    - '[\\/]sources[\\/]sxs(?:[\\/]|$)'
+    - '[\\/]policydefinitions(?:[\\/]|$)'
+    - '[\\/]wsuscontent(?:[\\/]|$)'
+    - '[\\/]sccmcontentlib\$?[\\/]datalib(?:[\\/]|$)'
+    - '[\\/]windows kits(?:[\\/]|$)'
+    - '[\\/]reference assemblies(?:[\\/]|$)'
+    - '[\\/]dotnet[\\/](?:sdk|shared|packs)(?:[\\/]|$)'
+    - '[\\/]microsoft[\\/]windows[\\/](?:caches|apps|clipboard|history|inetcache|webcache)(?:[\\/]|$)'
+    - '[\\/]appdata[\\/]local[\\/](?:microsoft|google|mozilla|packages|temp|cache|crashdumps)(?:[\\/]|$)'
+    - '[\\/]appdata[\\/]roaming[\\/](?:microsoft[\\/](?:windows|teams|spelling|templates)|code[\\/](?:cache|cacheddata)|slack[\\/]cache|discord[\\/]cache)(?:[\\/]|$)'
+    - '[\\/](?:__pycache__|\.cache|\.npm|\.gradle[\\/]caches|\.m2[\\/]repository)(?:[\\/]|$)'
+    - '[\\/]\$recycle\.bin(?:[\\/]|$)'
+    - '[\\/]system volume information(?:[\\/]|$)'
+  # never read these, never report on them
+  extensions:
+    [".jpg", ".jpeg", ".png", ".gif", ".bmp", ".ico", ".svg", ".tif", ".tiff", ".webp", ".psd", ".eps", ".xcf", ".heic", ".raw",
+     ".mp3", ".mp4", ".m4a", ".wav", ".avi", ".mkv", ".mov", ".wmv", ".flac", ".ogg", ".webm",
+     ".ttf", ".otf", ".woff", ".woff2", ".eot", ".fon",
+     ".css", ".less", ".scss", ".sass",
+     ".admx", ".adml", ".xsd", ".xsl", ".xslt", ".dtd", ".nse", ".mui", ".cat", ".mof", ".manifest", ".pdb", ".lib", ".obj", ".o", ".a",
+     ".class", ".pyc", ".pyo", ".lock", ".iso", ".msu", ".cab", ".msp", ".mum", ".etl", ".evtx", ".nupkg", ".jar", ".war", ".so", ".dylib",
+     ".lnk", ".url", ".tmp", ".swp", ".ds_store", ".thumbs.db", ".chm", ".hlp", ".dat.old", ".sys", ".drv", ".ocx", ".cpl", ".scr", ".ax"]
+  files:
+    - '^(?:jmxremote\.password\.template|sceregvl\.inf|thumbs\.db|desktop\.ini|ntuser\.ini)$'
+    - '^(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|npm-shrinkwrap\.json|composer\.lock|gemfile\.lock|poetry\.lock|pipfile\.lock|cargo\.lock|go\.sum|packages\.lock\.json)$'
+    - '^(?:credentialprovider\.idl|pspasswd(?:64)?\.exe|psexec(?:64)?\.exe|mimikatz.*|procdump(?:64)?\.exe)$'  # known tooling, not leaked secrets
+    - '\.min\.(?:js|css)$'

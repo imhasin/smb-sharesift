@@ -1,0 +1,244 @@
+"""Command line interface."""
+
+from __future__ import annotations
+
+import argparse
+import getpass
+import os
+import sys
+import time
+from collections import Counter
+from typing import List, Optional
+
+from . import __version__
+from .backend import Credentials, LocalBackend, SMBBackend
+from .engine import Engine, EngineOptions
+from .progress import SEV_ORDER, UI, Stats, fmt_bytes, fmt_dur
+from .report import Sink, write_reports
+from .rules import RuleError, load_ruleset
+from .scanner import ScanOptions, Scanner
+from .selftest import run_selftests
+from .targets import load_targets
+
+EPILOG = """\
+examples:
+  sharesift -t fs01.corp.local -u jdoe -d corp.local
+  sharesift -t 10.10.0.0/24 -u jdoe -d corp.local -p 'Summer2024!' --mode deep -o audit-q4
+  sharesift -T hosts.txt -u svc_audit -d corp.local -H 8846f7eaee8fb117ad06bdd830b7586c
+  sharesift --local ./mounted-share --reveal          # rescan loot / a mounted share
+  sharesift --check-rules                             # run every rule's built-in tests
+"""
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="sharesift",
+        description="Audit the SMB shares an AD account can reach for exposed secrets and sensitive data.",
+        epilog=EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    g = p.add_argument_group("targets")
+    g.add_argument("-t", "--target", action="append", default=[], metavar="HOST|CIDR|RANGE|FILE", help="host, hostname, CIDR (10.0.0.0/24), range (10.0.0.1-50) or a file of those; repeatable / comma-separated")
+    g.add_argument("-T", "--targets-file", action="append", default=[], metavar="FILE", help="file with one target per line (# comments allowed)")
+    g.add_argument("--local", metavar="DIR", help="scan a local directory instead of SMB (mounted share, collected loot)")
+
+    a = p.add_argument_group("authentication")
+    a.add_argument("-u", "--username", help="account name (also accepts DOMAIN\\user or user@domain)")
+    a.add_argument("-d", "--domain", default="", help="AD domain name (omit or '.' for a local account)")
+    a.add_argument("-p", "--password", help="password (prompted if omitted; or set SHARESIFT_PASSWORD)")
+    a.add_argument("-H", "--hash", metavar="[LM:]NT", help="authenticate with an NT hash instead of a password")
+    a.add_argument("-k", "--kerberos", action="store_true", help="Kerberos auth (uses KRB5CCNAME ccache, or the password/hash/--aes-key)")
+    a.add_argument("--aes-key", default="", help="Kerberos AES key (hex)")
+    a.add_argument("--dc-ip", default="", help="KDC address for Kerberos")
+    a.add_argument("--max-auth-fail", type=int, default=2, help="abort after this many rejected logons (account-lockout guard) [2]")
+
+    s = p.add_argument_group("scope")
+    s.add_argument("--mode", choices=["quick", "normal", "deep"], default="normal", help="quick: names + high-value files only; normal: all text/config/script/Office/PDF/zip; deep: also unknown file types, binary strings, free-floating entropy [normal]")
+    s.add_argument("--share", action="append", default=[], metavar="GLOB", help="only walk shares matching this glob (repeatable)")
+    s.add_argument("--exclude-share", action="append", default=[], metavar="GLOB", help="skip shares matching this glob")
+    s.add_argument("--include-admin-shares", action="store_true", help="also walk C$/ADMIN$-style shares (always reported when readable)")
+    s.add_argument("--exclude-dir", action="append", default=[], metavar="REGEX", help="skip directories whose share-relative path matches")
+    s.add_argument("--max-depth", type=int, default=30, help="maximum directory depth [30]")
+    s.add_argument("--max-size", metavar="SIZE", default="", help="max bytes read per file, e.g. 2M, 500K (default: 4M text, 20M documents)")
+    s.add_argument("--max-time", type=int, default=0, metavar="SEC", help="stop after this many seconds and write partial results")
+
+    r = p.add_argument_group("detection")
+    r.add_argument("--rules", action="append", default=[], metavar="FILE|DIR", help="extra/override rule file(s) (YAML); same id replaces a built-in rule")
+    r.add_argument("--disable-rule", action="append", default=[], metavar="ID_GLOB", help="turn rules off, e.g. 'gl.*' or 'pii.*'")
+    r.add_argument("--enable-rule", action="append", default=[], metavar="ID", help="turn on an optional rule (e.g. entropy.free-floating)")
+    r.add_argument("--categories", metavar="LIST", help="only these rule categories (credential,token,cloud,key,hash,vault,pii,...)")
+    r.add_argument("--no-pii", action="store_true", help="skip PII / payment-card rules")
+    r.add_argument("--no-vendor-rules", action="store_true", help="skip the imported gitleaks provider-token rules")
+    r.add_argument("--deep-entropy", action="store_true", help="also flag high-entropy strings with no keyword context (noisy; implies optional rule)")
+    r.add_argument("--scan-binaries", action="store_true", help="extract and scan printable strings from exe/dll/dmp/db files")
+    r.add_argument("--min-severity", choices=SEV_ORDER[::-1], default="low", help="lowest severity to report [low]")
+    r.add_argument("--min-confidence", type=float, default=0.0, metavar="0-1", help="drop findings below this confidence [0]")
+
+    o = p.add_argument_group("output")
+    o.add_argument("-o", "--output", metavar="DIR", help="output directory [./sharesift-<timestamp>]")
+    o.add_argument("--format", default="json,csv,md", help="report formats: json,csv,md [all]")
+    o.add_argument("--reveal", action="store_true", help="write secrets in clear text (default: partially masked)")
+    o.add_argument("-q", "--quiet", action="store_true", help="no live findings/progress (reports are still written)")
+    o.add_argument("--no-color", action="store_true")
+    o.add_argument("-v", "--verbose", action="count", default=0)
+
+    t = p.add_argument_group("performance & safety")
+    t.add_argument("--threads", type=int, default=16, help="worker threads [16]")
+    t.add_argument("--procs", type=int, default=-1, help="detection worker processes; -1 = auto (CPU count, max 8), 0 = in-process [-1]")
+    t.add_argument("--per-host", type=int, default=8, help="max concurrent sessions per file server [8]")
+    t.add_argument("--delay", type=float, default=0.0, metavar="SEC", help="sleep between SMB operations per thread")
+    t.add_argument("--timeout", type=int, default=15, help="SMB connect timeout seconds [15]")
+    t.add_argument("--port", type=int, default=445, help="SMB port [445]")
+    t.add_argument("--no-port-check", action="store_true", help="skip the TCP/445 pre-check")
+
+    m = p.add_argument_group("maintenance")
+    m.add_argument("--list-rules", action="store_true", help="print the loaded rules and exit")
+    m.add_argument("--check-rules", action="store_true", help="run every rule's built-in self-tests and exit")
+    m.add_argument("--version", action="version", version=f"sharesift {__version__}")
+    return p
+
+
+def _parse_size(s: str) -> int:
+    if not s:
+        return 0
+    mult = {"k": 1024, "m": 1024**2, "g": 1024**3}
+    s = s.strip().lower().rstrip("b")
+    return int(float(s[:-1]) * mult[s[-1]]) if s and s[-1] in mult else int(s)
+
+
+def _split_user(u: str, domain: str):
+    if "\\" in u:
+        domain, u = u.split("\\", 1)
+    elif "@" in u and not domain:
+        u, domain = u.split("@", 1)
+    return u, ("" if domain == "." else domain)
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    args = build_parser().parse_args(argv)
+    load_kwargs = dict(
+        extra=list(args.rules),
+        disable=list(args.disable_rule),
+        only_categories=[c.strip() for c in args.categories.split(",")] if args.categories else None,
+        builtin_vendor=not args.no_vendor_rules,
+        builtin_pii=not args.no_pii,
+        enable=list(args.enable_rule) + (["entropy.free-floating"] if (args.deep_entropy or args.mode == "deep") else []),
+    )
+    try:
+        rules = load_ruleset(**load_kwargs)
+    except RuleError as e:
+        print(f"rule error: {e}", file=sys.stderr)
+        return 2
+
+    if args.list_rules:
+        print(f"{'ID':<46} {'SEV':<9} {'CAT':<12} {'CONF':<5} NAME")
+        for r in sorted(rules.content, key=lambda r: (r.category, r.id)):
+            print(f"{r.id:<46} {r.severity:<9} {r.category:<12} {int(r.confidence * 100):<5} {r.name}")
+        for r in sorted(rules.paths, key=lambda r: r.id):
+            print(f"{r.id:<46} {r.severity:<9} {r.category:<12} {int(r.confidence * 100):<5} {r.name} [{r.action}]")
+        print(f"\n{len(rules.content)} content rules, {len(rules.paths)} filename/path rules", file=sys.stderr)
+        return 0
+    if args.check_rules:
+        n, fails = run_selftests(rules)
+        for f in fails:
+            print("FAIL", f)
+        print(f"{n} rule checks, {len(fails)} failed")
+        return 1 if fails else 0
+
+    # ---- targets & credentials
+    creds: Optional[Credentials] = None
+    if args.local:
+        if not os.path.isdir(args.local):
+            print(f"--local: {args.local} is not a directory", file=sys.stderr)
+            return 2
+        hosts = ["local"]
+    else:
+        hosts = load_targets(args.target, args.targets_file)
+        if not hosts:
+            print("no targets: give -t/--target, -T/--targets-file or --local DIR (see --help)", file=sys.stderr)
+            return 2
+        if not args.username:
+            print("-u/--username is required for SMB scans", file=sys.stderr)
+            return 2
+        user, domain = _split_user(args.username, args.domain)
+        pw = args.password if args.password is not None else os.environ.get("SHARESIFT_PASSWORD")
+        lm, nt = "", ""
+        if args.hash:
+            lm, _, nt = args.hash.rpartition(":")
+            lm = lm or "aad3b435b51404eeaad3b435b51404ee"
+        elif pw is None and not args.kerberos:
+            if not sys.stdin.isatty():
+                print("no password supplied (-p, -H, -k or SHARESIFT_PASSWORD)", file=sys.stderr)
+                return 2
+            pw = getpass.getpass(f"Password for {domain + chr(92) if domain else ''}{user}: ")
+        creds = Credentials(user, domain, pw or "", lm, nt, args.kerberos, args.aes_key, args.dc_ip)
+
+    fmts = tuple(x.strip() for x in args.format.split(",") if x.strip())
+    outdir = args.output or time.strftime("sharesift-%Y%m%d-%H%M%S")
+    sink = Sink(outdir)
+    stats = Stats()
+    ui = UI(stats, quiet=args.quiet, color=False if args.no_color else None, verbose=args.verbose)
+    eopts = EngineOptions(mode=args.mode, reveal=args.reveal, max_size=_parse_size(args.max_size), scan_binaries=args.scan_binaries, pii=not args.no_pii)
+    engine = Engine(rules, eopts)
+    procs = args.procs if args.procs >= 0 else min(os.cpu_count() or 2, 8)
+    if procs == 1:
+        procs = 0  # one worker process is just overhead
+
+    opts = ScanOptions(
+        threads=args.threads, per_host=args.per_host, max_depth=args.max_depth, include_admin_shares=args.include_admin_shares,
+        shares=args.share, exclude_shares=args.exclude_share, exclude_dirs=args.exclude_dir, min_severity=args.min_severity,
+        min_confidence=args.min_confidence, max_time=args.max_time, delay=args.delay, max_auth_fail=args.max_auth_fail,
+        timeout=args.timeout, port_check=not args.no_port_check, port=args.port, procs=procs,
+    )
+    if args.local:
+        factory = lambda host: LocalBackend(args.local)  # noqa: E731
+    else:
+        factory = lambda host: SMBBackend(host, creds, timeout=args.timeout, port=args.port)  # noqa: E731
+
+    account = "local directory" if args.local else (f"{creds.domain}\\{creds.username}" if creds.domain else creds.username)
+    ui.info(
+        f"sharesift {__version__} | {len(hosts)} target(s) | account {account} | mode {args.mode} | "
+        f"{len(rules.content)} content + {len(rules.paths)} path rules | output {outdir}/"
+    )
+    started = time.time()
+    scanner = Scanner(hosts, engine, sink, ui, stats, opts, factory, engine_spec={"load": load_kwargs, "opts": eopts})
+    scanner.run()
+    ui.render(final=True)
+    ui.finish()
+    sink.close()
+    finished = time.time()
+
+    meta = {
+        "started": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(started)),
+        "finished": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(finished)),
+        "duration": fmt_dur(finished - started),
+        "account": account,
+        "targets": args.local or (", ".join(hosts[:5]) + (f" (+{len(hosts) - 5} more)" if len(hosts) > 5 else "")),
+        "mode": args.mode,
+        "files_scanned": stats.files_done,
+        "bytes_read": stats.bytes_read,
+        "dirs": stats.dirs_listed,
+        "shares_readable": stats.shares_readable,
+        "revealed": args.reveal,
+        "aborted": scanner.abort_reason,
+    }
+    paths = write_reports(outdir, sink.findings, scanner.shares, meta, fmts)
+    cnt = Counter(f.severity for f in sink.findings)
+    print(file=sys.stderr)
+    if scanner.abort_reason:
+        ui.warn(scanner.abort_reason)
+    ui.info(
+        f"done in {fmt_dur(finished - started)}: {stats.files_done:,} files read ({fmt_bytes(stats.bytes_read)}), "
+        f"{stats.dirs_listed:,} dirs, {stats.shares_readable} readable shares, {stats.denied} access-denied, {stats.errors} errors"
+    )
+    ui.info("findings: " + ", ".join(f"{s} {cnt.get(s, 0)}" for s in SEV_ORDER) + f"  (total {len(sink.findings)})")
+    for k, v in paths.items():
+        ui.info(f"  {k:<7} {v}")
+    ui.info(f"  stream  {os.path.join(outdir, 'findings.jsonl')}")
+    if scanner.abort_reason and "locked" in scanner.abort_reason or (scanner.abort_reason.startswith("stopping")):
+        return 2
+    return 130 if scanner.abort_reason.startswith("interrupted") else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

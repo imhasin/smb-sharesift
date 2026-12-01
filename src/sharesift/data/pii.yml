@@ -1,0 +1,85 @@
+# Sensitive-data (PII / financial) rules. Everything here is validated
+# (Luhn, IBAN mod-97, SSN issuance rules) and context-boosted: a bare 16-digit
+# number is not a card, but a Luhn-valid Visa-prefixed one next to "expiry" is.
+# Disable the whole group with --no-pii.
+content_rules:
+  - id: pii.credit-card
+    name: "Payment card number (PAN)"
+    severity: high
+    category: pii
+    confidence: 0.4
+    keywords: ["4", "5", "3", "6", "2"]
+    group: val
+    validators: [credit_card]
+    boost: [card, visa, mastercard, amex, cvv, cvc, expiry, expiration, exp date, pan, cardholder, payment, credit]
+    collapse: true
+    density: 5
+    regex: |-
+      (?<![\w\-])(?P<val>(?:4\d{3}|5[1-5]\d{2}|2[2-7]\d{2}|3[47]\d{2}|6(?:011|5\d{2})|35\d{2}|30[0-5]\d|36\d{2}|62\d{2})(?:[ \-]?\d{4}){2,3}(?:[ \-]?\d{1,4})?)(?![\w\-])
+    tests:
+      ext: .csv
+      match:
+        - 'Visa card: 4539 1488 0343 6467 exp 12/29'
+        - 'amex 378282246310005'
+      nomatch:
+        - 'order id 4111111111111112'
+        - 'ref 1234567890123456'
+  - id: pii.ssn
+    name: "US Social Security number"
+    severity: high
+    category: pii
+    confidence: 0.35
+    keywords: ["-"]
+    group: val
+    validators: [ssn]
+    boost: [ssn, social security, social sec, "ss#", "ss #", taxpayer, tin, w-2, w2, 1099, i-9, employee, payroll, hr]
+    collapse: true
+    density: 5
+    regex: |-
+      (?<![\d\-.])(?P<val>\d{3}-\d{2}-\d{4})(?![\d\-])
+    tests:
+      ext: .csv
+      match:
+        - 'SSN: 536-22-4271'
+      nomatch:
+        - 'SSN: 000-12-3456'
+        - 'SSN: 666-12-3456'
+        - 'SSN: 912-12-3456'
+  - id: pii.iban
+    name: "IBAN"
+    severity: medium
+    category: pii
+    confidence: 0.55
+    keywords: [iban, "de", "gb", "fr", "nl", "es", "it", "ch", "ie", "be", "at", "pl", "se", "no", "dk", "fi", "pt"]
+    group: val
+    validators: [iban]
+    boost: [iban, bank, account, swift, bic, payment, transfer, sepa]
+    collapse: true
+    density: 5
+    regex: |-
+      (?<![A-Za-z0-9])(?P<val>[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,4})?)(?![A-Za-z0-9])
+    tests:
+      ext: .txt
+      match:
+        - 'IBAN GB82 WEST 1234 5698 7654 32'
+        - 'DE89370400440532013000'
+      nomatch:
+        - 'GB82 WEST 1234 5698 7654 33'
+  - id: pii.uk-nino
+    name: "UK National Insurance number"
+    severity: medium
+    category: pii
+    confidence: 0.4
+    keywords: [ni number, nino, national insurance, insurance no, ni no]
+    group: val
+    validators: [uk_nino]
+    boost: [ni number, nino, national insurance, payroll, hmrc, employee]
+    collapse: true
+    regex: |-
+      (?i)(?<![A-Za-z0-9])(?P<val>[A-CEGHJ-PR-TW-Z][A-CEGHJ-NPR-TW-Z][ ]?\d{2}[ ]?\d{2}[ ]?\d{2}[ ]?[A-D])(?![A-Za-z0-9])
+    tests:
+      ext: .txt
+      match:
+        - 'NI number: AB 12 34 56 C'
+      nomatch:
+        - 'NI number: BG 12 34 56 C'
