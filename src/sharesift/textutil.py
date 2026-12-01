@@ -72,3 +72,28 @@ def mask(secret: str, reveal: bool = False) -> str:
     if n <= 8:
         return secret[:1] + "*" * (n - 2) + secret[-1:]
     return secret[:2] + "*" * min(n - 4, 12) + secret[-2:]
+
+
+_CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def term_safe(s, keep: str = "") -> str:
+    """Make attacker-controlled text (file names, snippets, secrets) safe to print.
+
+    Every C0/C1 control character (ESC, BEL, CR, 8-bit CSI ...) is shown as a
+    visible ``\\xNN`` escape instead of being sent to the terminal, so a planted
+    file can't inject ANSI/OSC sequences into the operator's terminal or hide
+    part of a line. Ordinary text is returned unchanged.
+    """
+    s = "" if s is None else str(s)
+    if not _CTRL_RE.search(s):
+        return s
+    return _CTRL_RE.sub(lambda m: m.group(0) if m.group(0) in keep else "\\x%02x" % ord(m.group(0)), s)
+
+
+_HOST_RE = re.compile(r"^[A-Za-z0-9_](?:[A-Za-z0-9_.-]{0,252})$|^\[?[0-9A-Fa-f:.]+\]?$")
+
+
+def valid_hostname(h: str) -> bool:
+    """DNS name / IPv4 / IPv6 literal with nothing else in it."""
+    return bool(h) and len(h) <= 253 and bool(_HOST_RE.match(h))

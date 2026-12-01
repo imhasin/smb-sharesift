@@ -14,7 +14,7 @@ from . import __version__
 from .backend import Credentials, LocalBackend, SMBBackend
 from .engine import Engine, EngineOptions
 from .progress import SEV_ORDER, UI, Stats, fmt_bytes, fmt_dur
-from .report import Sink, write_reports
+from .report import Sink, open_private, private_dir, write_reports
 from .rules import RuleError, load_ruleset
 from .scanner import ScanOptions, Scanner
 from .selftest import run_selftests
@@ -211,8 +211,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             hosts += [h for h in found if h not in known]
             if args.discover_only:
                 outdir = args.output or time.strftime("sharesift-%Y%m%d-%H%M%S")
-                os.makedirs(outdir, exist_ok=True)
-                with open(os.path.join(outdir, "hosts.txt"), "w", encoding="utf-8") as fh:
+                private_dir(outdir)
+                with open_private(os.path.join(outdir, "hosts.txt"), "w", encoding="utf-8") as fh:
                     fh.write("\n".join(found) + "\n")
                 print(f"{len(found)} computers -> {os.path.join(outdir, 'hosts.txt')} (scan them later with -T)", file=sys.stderr)
                 return 0
@@ -221,7 +221,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     outdir = args.output or time.strftime("sharesift-%Y%m%d-%H%M%S")
     sink = Sink(outdir)
     if not args.local and hosts:
-        with open(os.path.join(outdir, "hosts.txt"), "w", encoding="utf-8") as fh:
+        with open_private(os.path.join(outdir, "hosts.txt"), "w", encoding="utf-8") as fh:
             fh.write("\n".join(hosts) + "\n")
     stats = Stats()
     ui = UI(stats, quiet=args.quiet, color=False if args.no_color else None, verbose=args.verbose)

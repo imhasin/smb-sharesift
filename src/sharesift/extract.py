@@ -97,6 +97,15 @@ def _xml_text(xml: str, para_tags=("</w:p>", "</a:p>", "</text:p>", "</text:h>",
     return unescape(_TAG.sub("", xml), {"&quot;": '"', "&apos;": "'"})
 
 
+# Office/ODF containers are zips: cap what we inflate so a planted zip bomb
+# (tiny .xlsx, multi-GB sharedStrings.xml) can't exhaust the scanner's memory.
+OFFICE_MEMBER_MAX = 64 * 1024 * 1024
+OFFICE_TOTAL_MAX = 256 * 1024 * 1024
+MAX_XLSX_COLUMN = 16384  # Excel's limit (XFD); a forged r="ZZZZZZZZ1" would otherwise allocate a giant row
+PDF_STREAM_MAX = 16 * 1024 * 1024
+PDF_TOTAL_MAX = 128 * 1024 * 1024
+
+
 def office_segments(data: bytes) -> List[Tuple[str, str]]:
     """Text from docx/xlsx/pptx/odt containers (+ credential tables from sheets)."""
     segs: List[Tuple[str, str]] = []
@@ -105,10 +114,16 @@ def office_segments(data: bytes) -> List[Tuple[str, str]]:
     except zipfile.BadZipFile:
         return segs
     names = zf.namelist()
+    budget = [OFFICE_TOTAL_MAX]
 
     def rd(n: str) -> str:
         try:
-            return zf.read(n).decode("utf-8", "replace")
+            info = zf.getinfo(n)
+            if info.file_size > OFFICE_MEMBER_MAX or info.file_size > budget[0]:
+                return ""
+            budget[0] -= info.file_size
+            with zf.open(info) as fh:  # zipfile never inflates past the declared file_size
+                return fh.read(OFFICE_MEMBER_MAX).decode("utf-8", "replace")
         except Exception:
             return ""
 
@@ -154,7 +169,9 @@ def _sheet_rows(xml: str, shared: List[str]) -> List[List[str]]:
         for cm in re.finditer(r'<c\s+([^>]*?)(?:/>|>(.*?)</c>)', rm.group(1), re.S):
             attrs, body = cm.group(1), cm.group(2) or ""
             ref = re.search(r'r="([A-Z]+)\d+"', attrs)
-            col = _col_index(ref.group(1)) if ref else len(cells)
+            col = _col_index(ref.group(1)) if ref and len(ref.group(1)) <= 3 else len(cells)
+            if col >= MAX_XLSX_COLUMN:
+                continue
             t = re.search(r't="(\w+)"', attrs)
             v = re.search(r"<v>(.*?)</v>", body, re.S)
             val = ""
@@ -193,12 +210,16 @@ def pdf_text(data: bytes) -> str:
     except Exception:
         pass
     out: List[str] = []
+    budget = PDF_TOTAL_MAX
     for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", data, re.S):
         blob = m.group(1)
-        try:
-            blob = zlib.decompress(blob)
+        try:  # bounded inflate: a flate bomb stream can't blow up memory
+            blob = zlib.decompressobj().decompress(blob, min(PDF_STREAM_MAX, max(budget, 0)) or 1)
+            budget -= len(blob)
         except Exception:
             pass
+        if budget <= 0:
+            break
         if b"Tj" in blob or b"TJ" in blob:
             for t in re.finditer(rb"\((.*?)(?<!\\)\)\s*Tj|\[(.*?)\]\s*TJ", blob, re.S):
                 piece = t.group(1) or b"".join(re.findall(rb"\((.*?)(?<!\\)\)", t.group(2) or b"", re.S))

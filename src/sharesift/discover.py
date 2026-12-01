@@ -24,6 +24,8 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Dict, Iterable, List, Optional, Protocol
 
+from .textutil import valid_hostname
+
 # Microsoft FILETIME: 100 ns ticks since 1601-01-01
 _EPOCH_DIFF = 11644473600
 UF_ACCOUNTDISABLE = 0x2
@@ -80,6 +82,14 @@ def parse_entry(e: Dict[str, str], domain: str) -> Optional[Computer]:
     """One LDAP entry -> Computer (None when it has no usable name)."""
     name = (e.get("name") or "").strip()
     dns = (e.get("dNSHostName") or "").strip().rstrip(".")
+    if not name and not dns:
+        return None
+    # dNSHostName/name are writable by whoever owns the computer object: refuse
+    # anything that isn't a plain hostname (control chars, spaces, UNC/URL bits)
+    if dns and not valid_hostname(dns):
+        dns = ""
+    if name and not valid_hostname(name):
+        name = ""
     if not name and not dns:
         return None
     host = dns or (f"{name}.{domain}" if domain and name else name)
