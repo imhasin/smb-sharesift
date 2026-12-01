@@ -127,3 +127,29 @@ def test_impacket_transport_reports_both_failures(monkeypatch):
     with pytest.raises(d.DiscoveryError) as ei:
         list(src.computers())
     assert "ldaps" in str(ei.value) and "ldap:" in str(ei.value)
+
+
+def test_in_domain():
+    assert d.in_domain("fs01.corp.local", "corp.local")
+    assert d.in_domain("A.B.CORP.LOCAL.", "corp.local")
+    assert not d.in_domain("corp.local", "corp.local")
+    assert not d.in_domain("fs01.evil.example", "corp.local")
+    assert not d.in_domain("fs01.corp.local.evil.example", "corp.local")
+    assert not d.in_domain("notcorp.local", "corp.local")
+    assert not d.in_domain("fs01.corp.local", "")
+
+
+def test_foreign_dnshostname_is_dropped_by_default():
+    src = Fake([entry("FS01"), entry("EVIL", dns="evil.attacker.example"), entry("IP", dns="10.9.9.9")])
+    rejected = []
+    got = d.discover(src, "corp.local", stale_days=0, rejected=rejected)
+    assert [c.host for c in got] == ["fs01.corp.local"]
+    assert rejected == ["evil.attacker.example", "10.9.9.9"]
+    wide = d.discover(src, "corp.local", stale_days=0, allow_foreign=True)
+    assert {c.host for c in wide} == {"fs01.corp.local", "evil.attacker.example", "10.9.9.9"}
+
+
+def test_only_foreign_entries_is_a_clear_error():
+    with pytest.raises(d.DiscoveryError) as ei:
+        d.discover(Fake([entry("EVIL", dns="evil.attacker.example")]), "corp.local", rejected=[])
+    assert "outside corp.local" in str(ei.value)

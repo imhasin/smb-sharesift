@@ -109,6 +109,17 @@ def parse_entry(e: Dict[str, str], domain: str) -> Optional[Computer]:
     )
 
 
+def in_domain(host: str, domain: str) -> bool:
+    """True when `host` is a DNS name inside `domain` (corp.local covers fs01.corp.local and a.b.corp.local).
+
+    This is the scope guard for discovery: dNSHostName is an attribute that a computer-account
+    owner can set, so a planted value like ``attacker.example.net`` must never become a scan target.
+    """
+    d = domain.strip(".").lower()
+    h = host.strip(".").lower()
+    return bool(d) and h.endswith("." + d) and len(h) > len(d) + 1
+
+
 def filter_computers(
     comps: Iterable[Computer],
     stale_days: int = 90,
@@ -136,14 +147,22 @@ def filter_computers(
     return out
 
 
-def discover(source: LdapSource, domain: str, **filters) -> List[Computer]:
+def discover(source: LdapSource, domain: str, allow_foreign: bool = False, rejected: Optional[List[str]] = None, **filters) -> List[Computer]:
+    """Computers of `domain` only. Out-of-domain hostnames are dropped (and appended to `rejected`)
+    unless `allow_foreign` is set."""
     comps = []
     for e in source.computers():
         c = parse_entry(e, domain)
-        if c:
-            comps.append(c)
+        if not c:
+            continue
+        if not allow_foreign and not in_domain(c.host, domain):
+            if rejected is not None:
+                rejected.append(c.host)
+            continue
+        comps.append(c)
     if not comps:
-        raise DiscoveryError("LDAP answered but returned no computer objects (wrong --base-dn, or the account cannot read them)")
+        extra = f"; {len(rejected)} computer(s) were skipped because their hostname is outside {domain}" if rejected else ""
+        raise DiscoveryError("LDAP answered but returned no usable computer objects (wrong --base-dn, or the account cannot read them)" + extra)
     return filter_computers(comps, **filters)
 
 

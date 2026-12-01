@@ -23,10 +23,11 @@ from .targets import load_targets
 
 EPILOG = """\
 examples:
-  sharesift -t fs01.corp.local -u jdoe -d corp.local
+  sharesift -t fs01.corp.local -u jdoe -d corp.local          # one computer, all its readable shares
   sharesift -t 10.10.0.0/24 -u jdoe -d corp.local -p 'Summer2024!' --mode deep -o audit-q4
   sharesift -T hosts.txt -u svc_audit -d corp.local -H 8846f7eaee8fb117ad06bdd830b7586c
-  sharesift --discover -u jdoe -d corp.local --os-filter Server   # every enabled server in the domain (LDAP), all their shares
+  sharesift --discover --dc-ip 10.0.0.5 -u jdoe -d corp.local    # DC IP in, every computer of that domain scanned
+  sharesift --discover -u jdoe -d corp.local --os-filter Server # domain servers only
   sharesift --local ./mounted-share --reveal          # rescan loot / a mounted share
   sharesift --check-rules                             # run every rule's built-in tests
 """
@@ -43,7 +44,8 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("-t", "--target", action="append", default=[], metavar="HOST|CIDR|RANGE|FILE", help="host, hostname, CIDR (10.0.0.0/24), range (10.0.0.1-50) or a file of those; repeatable / comma-separated")
     g.add_argument("--discover", action="store_true", help="find every enabled computer account in the domain over LDAP (same credentials) and scan all their shares; combines with -t")
     g.add_argument("--discover-only", action="store_true", help="LDAP discovery only: write the host list to <output>/hosts.txt and exit without scanning")
-    g.add_argument("--dc", metavar="HOST", help="domain controller for LDAP discovery (default: --dc-ip, else the domain name)")
+    g.add_argument("--dc", "--dc-ip", dest="dc_ip", default="", metavar="IP|HOST", help="domain controller for --discover (an IP is fine); also the KDC for Kerberos (default: the domain name)")
+    g.add_argument("--allow-foreign-hosts", action="store_true", help="discovery: also scan computers whose dNSHostName is outside the domain (default: they are dropped)")
     g.add_argument("--base-dn", metavar="DN", help="search base for discovery (default: derived from -d, e.g. DC=corp,DC=local)")
     g.add_argument("--stale-days", type=int, default=90, metavar="N", help="discovery: skip computers that have not logged on for N days, 0 keeps all (default 90)")
     g.add_argument("--os-filter", metavar="REGEX", help="discovery: only computers whose operatingSystem matches, e.g. 'Server' or 'Windows 1[01]'")
@@ -59,7 +61,6 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("-H", "--hash", metavar="[LM:]NT", help="authenticate with an NT hash instead of a password")
     a.add_argument("-k", "--kerberos", action="store_true", help="Kerberos auth (uses KRB5CCNAME ccache, or the password/hash/--aes-key)")
     a.add_argument("--aes-key", default="", help="Kerberos AES key (hex)")
-    a.add_argument("--dc-ip", default="", help="KDC address for Kerberos")
     a.add_argument("--max-auth-fail", type=int, default=2, help="abort after this many rejected logons (account-lockout guard) [2]")
 
     s = p.add_argument_group("scope")
@@ -129,16 +130,21 @@ def _run_discovery(args, creds: Credentials):
     if not (creds.domain or args.base_dn):
         print("--discover needs the domain: -d corp.local (or --base-dn)", file=sys.stderr)
         return None
-    dc = args.dc or args.dc_ip or creds.domain
+    dc = args.dc_ip or creds.domain
     note = lambda m: print(f"[discover] {m}", file=sys.stderr)  # noqa: E731
     src = ImpacketLdap(dc, creds.domain, creds.username, creds.password, creds.lmhash, creds.nthash, creds.kerberos,
                        creds.aes_key, args.base_dn or "", args.ldap_scheme, args.timeout, note)
     note(f"querying {dc} for enabled computer accounts ...")
     try:
-        comps = ldap_discover(src, creds.domain, stale_days=args.stale_days, os_filter=args.os_filter, exclude=args.exclude_host)
+        foreign: list = []
+        comps = ldap_discover(src, creds.domain, allow_foreign=args.allow_foreign_hosts, rejected=foreign,
+                              stale_days=args.stale_days, os_filter=args.os_filter, exclude=args.exclude_host)
     except DiscoveryError as e:
         print(f"discovery failed: {e}", file=sys.stderr)
         return None
+    if foreign:
+        note(f"{len(foreign)} computer object(s) ignored: dNSHostName is outside {creds.domain} "
+             f"(e.g. {', '.join(foreign[:3])}); --allow-foreign-hosts overrides")
     dcs = sum(c.is_dc for c in comps)
     note(f"{len(comps)} computers to scan ({dcs} domain controllers; stale > {args.stale_days or 'never'} days dropped)")
     return [c.host for c in comps]

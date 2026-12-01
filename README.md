@@ -57,6 +57,38 @@ Needs Python 3.9+. Dependencies: impacket, PyYAML, regex, cryptography.
 
 ## Usage
 
+Two ways to pick what gets scanned. Both stream findings live and show the progress bar and ETA.
+
+**Mode 1 - one computer.** Point it at a host; it lists that computer's shares, keeps the ones the
+account can read, and walks them.
+
+```bash
+sharesift -t fs01.corp.local -u jdoe -d corp.local -p 'Summer2024!'
+```
+
+**Mode 2 - a whole domain from a DC.** Give it the domain controller's IP. It binds over LDAP with the same
+credentials, pulls the computer names of that domain only, then scans every share on every one of them.
+
+```bash
+sharesift --discover --dc-ip 10.0.0.5 -u jdoe -d corp.local -p 'Summer2024!'
+
+# look at the host list first, scan it later
+sharesift --discover-only --dc-ip 10.0.0.5 -u jdoe -d corp.local -o corp-hosts
+sharesift -T corp-hosts/hosts.txt -u jdoe -d corp.local
+
+# servers only, skip printers/APs by name
+sharesift --discover --dc-ip 10.0.0.5 -u jdoe -d corp.local --os-filter Server --exclude-host '^(print|ap)-'
+```
+
+*Scope is the domain you name.* Discovery only returns computers whose `dNSHostName` ends in `.<domain>`
+(`-d corp.local` accepts `fs01.corp.local`, rejects `fs01.evil.example`, `10.9.9.9`, or
+`fs01.corp.local.evil.example`). That matters because `dNSHostName` is an attribute a computer-account owner
+can edit; without the check, a planted value would make the scanner open SMB sessions, with your credentials,
+to a host outside the domain. Skipped entries are counted and the first few are named on stderr.
+`--allow-foreign-hosts` turns the guard off. Hosts you pass with `-t`/`-T` are always scanned as given.
+
+More examples:
+
 ```bash
 # the basic path: account + domain + password, one host
 sharesift -t fs01.corp.local -u jdoe -d corp.local -p 'Summer2024!'
@@ -135,7 +167,8 @@ sensitive.
 | `-t, --target` | | host, hostname, CIDR, `a.b.c.1-50` range, file, or comma list; repeatable |
 | `--discover` | off | find **every enabled computer in the domain** over LDAP (same credentials) and scan all their shares; combines with `-t` |
 | `--discover-only` | off | LDAP discovery only: write `<output>/hosts.txt` and exit |
-| `--dc HOST` | `--dc-ip`, else the domain | domain controller for LDAP discovery |
+| `--dc-ip IP` (alias `--dc`) | the domain name | domain controller for `--discover` (an IP is fine); also the KDC for Kerberos |
+| `--allow-foreign-hosts` | off | discovery: also scan computers whose `dNSHostName` is outside the domain |
 | `--base-dn DN` | from `-d` | search base, e.g. `DC=corp,DC=local` |
 | `--stale-days N` | 90 | discovery: skip computers that have not logged on for N days (0 keeps all) |
 | `--os-filter REGEX` | | discovery: only matching `operatingSystem`, e.g. `Server` |
@@ -147,7 +180,7 @@ sensitive.
 | `-d, --domain` | | AD domain (omit or `.` for a local account) |
 | `-p, --password` | prompt | password; also `SHARESIFT_PASSWORD` env var |
 | `-H, --hash` | | NT hash (`NT` or `LM:NT`) instead of a password |
-| `-k, --kerberos`, `--aes-key`, `--dc-ip` | | Kerberos auth (ccache via `KRB5CCNAME`, password, hash or AES key) |
+| `-k, --kerberos`, `--aes-key` | | Kerberos auth (ccache via `KRB5CCNAME`, password, hash or AES key) |
 | `--max-auth-fail` | 2 | abort after N rejected logons (lockout guard) |
 | `--mode` | normal | `quick` / `normal` / `deep` - see below |
 | `--share GLOB` | all | only walk matching shares (repeatable) |
