@@ -17,6 +17,13 @@ import tomllib
 import regex
 import yaml
 
+def _is_sample(rule, literal):
+    """True when `literal` is a plain string (no regex syntax) that the rule matches."""
+    if any(c in literal for c in "[](){}*+?|^$\\."):
+        return False
+    return regex.search(rule["regex"], literal + " ") is not None
+
+
 SKIP = {
     "generic-api-key",  # replaced by sharesift's keyed-assignment + entropy rules
     "private-key",  # replaced by sharesift's validated private-key rule
@@ -98,6 +105,12 @@ def main(path: str) -> None:
                 try:
                     regex.compile(a)
                 except regex.error:
+                    continue
+                # gitleaks allow-lists some literal public sample keys. They are
+                # not credentials, but they look exactly like them and trip
+                # secret scanners on this repo, so literals that the rule's own
+                # regex would match are not carried over.
+                if tgt == "secret" and a.isascii() and _is_sample(rule, a):
                     continue
                 (allow_re if tgt == "secret" else allow_match).append(a)
             stop += al.get("stopwords", []) or []

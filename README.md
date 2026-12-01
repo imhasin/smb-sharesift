@@ -24,7 +24,7 @@ document-aware pieces. See [How detection works](#how-detection-works).
 ## Install
 
 ```bash
-pipx install git+https://github.com/imhasin/sharesift.git
+pipx install git+https://github.com/imhasin/smb-sharesift.git
 ```
 
 Upgrade to whatever is on `main` right now:
@@ -32,7 +32,7 @@ Upgrade to whatever is on `main` right now:
 ```bash
 pipx upgrade sharesift
 # or, equivalently, reinstall from scratch:
-pipx install --force git+https://github.com/imhasin/sharesift.git
+pipx install --force git+https://github.com/imhasin/smb-sharesift.git
 ```
 
 `pipx upgrade` works for this tool because the version is derived from git
@@ -46,7 +46,7 @@ was verified with pipx (see [Packaging notes](#packaging-notes)).
 From a local clone:
 
 ```bash
-git clone https://github.com/imhasin/sharesift.git && cd sharesift
+git clone https://github.com/imhasin/smb-sharesift.git && cd sharesift
 pipx install .          # or: pip install -e '.[dev]' for development
 ```
 
@@ -398,7 +398,7 @@ password (which must stop after one logon).
   Tag releases as `vX.Y.Z` to cut clean versions.
 * Entry point: `[project.scripts] sharesift = "sharesift.cli:main"`; rule data
   (`data/*.yml`) ships as package data.
-* If an install ever looks stale: `pipx install --force git+https://github.com/imhasin/sharesift.git`.
+* If an install ever looks stale: `pipx install --force git+https://github.com/imhasin/smb-sharesift.git`.
 
 ## Credits and license
 
