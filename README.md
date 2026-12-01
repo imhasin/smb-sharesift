@@ -376,6 +376,15 @@ gitleaks config.
   finding (the account is effectively local admin there) and not walked unless
   `--include-admin-shares`.
 
+## Repository hygiene
+
+Nothing in this repo is a live credential. Rule self-tests and fixtures use made-up
+values; where a realistic token format would be indistinguishable from a real one to
+GitHub secret scanning (Docker PATs, Stripe live keys, Slack webhooks, Google API keys),
+the rule has no positive example and its positive case is generated at run time by
+`bench/make_holdout.py` instead. The vendored gitleaks rules are imported without their
+sample-key allow-lists (`tools/import_gitleaks.py` skips literals the rule regex would match).
+
 ## Limitations
 
 * `--discover` (LDAP computer enumeration) is covered by unit tests with canned
