@@ -53,6 +53,7 @@ class Stats:
     hosts_total: int = 0
     hosts_done: int = 0
     hosts_up: int = 0
+    hosts_logon_failed: int = 0
     shares_found: int = 0
     shares_readable: int = 0
     dirs_listed: int = 0
