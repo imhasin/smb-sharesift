@@ -21,11 +21,11 @@ dependencies = [
     # Pinned by commit, not the v0.1.0 tag: pushing tags to this repo is blocked for this
     # session (branch pushes work, tag pushes return 403) - swap to @v0.1.0 once that tag
     # exists on the remote (e.g. pushed by Neel, or via a GitHub Release).
-    "scansecret-core[smb,pdf,image] @ git+https://github.com/imhasin/scansecret-core.git@e027cf1b2097523ab8af9f8c054d40afb6ffcf5f",
+    "scansecret-core[smb,pdf,image] @ git+https://github.com/imhasin/scansecret-core.git@5e3f623ca6612300c386e7ebd1648dfe98dd6d16",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "pytest-cov>=5.0"]
 
 [project.scripts]
 sharesift = "sharesift.cli:main"
