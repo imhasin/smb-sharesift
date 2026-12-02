@@ -1,7 +1,8 @@
 # Changelog
 
-All notable changes to sharesift. Format follows [Keep a Changelog](https://keepachangelog.com/);
-versions are git-derived (`setuptools-scm`), so every commit on `main` is its own version.
+All notable changes to sharesift. Format follows [Keep a Changelog](https://keepachangelog.com/)
+and the project uses [Semantic Versioning](https://semver.org/). Releases are annotated `vX.Y.Z`
+git tags; `setuptools-scm` derives the package version from them.
 
 > The published repo history is squashed/shallow, so entries below group the major
 > capabilities rather than mirror every historical commit. The benchmark **before → after**
@@ -9,7 +10,19 @@ versions are git-derived (`setuptools-scm`), so every commit on `main` is its ow
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-02
+
 ### Changed
+- **Deeper analysis by default.** A plain run now uses `--mode deep` and `--min-severity info`,
+  with deep-mode entropy checks on. This reads more of each file than the old `normal` default,
+  so a default scan does more I/O against the target and reports more low-severity findings.
+  The old behaviour is one flag away: `--mode normal --min-severity low --no-deep-entropy`.
+  `--scan-binaries`, `--include-admin-shares` and `--discover` stay opt-in.
+- **`scansecret-core` pinned to the `v0.3.0` release tag** instead of a commit SHA. v0.3.0 adds a
+  4 MB cap on text extracted per file and fixes a token-judge false negative.
+- **README trimmed** to install, how it works, why it exists and a docs link. Limitations and the
+  NFS roadmap moved to the docs site, and the docs pages now describe the new defaults.
+
 - **Detection engine moved to its own repo**, [`imhasin/scansecret-core`](https://github.com/imhasin/scansecret-core)
   (previously a `scansecret-core/` subdirectory of this repo). sharesift now depends on it via
   `scansecret-core[smb,pdf,image]` rather than a git-subdirectory install. The package is further
@@ -22,8 +35,14 @@ versions are git-derived (`setuptools-scm`), so every commit on `main` is its ow
   priority-queue/rate-limiting/per-host-concurrency orchestration, and CLI/report-formatting glue -
   genuinely tool-specific policy with no equivalent in a generic "walk one share" adapter. No
   behaviour change; full test suite green (88 passed, 21 skipped, same as before this move).
+- **README first restructured** into a front-door shape — what it is and why vs Snaffler / gitleaks /
+  betterleaks / trufflehog / detect-secrets; the benchmark headline with caveats; a compact manual;
+  and the engagement methodology. The exhaustive per-flag reference and detection internals moved to
+  the docs site; the README links out to keep it skimmable.
 
 ### Added
+- `--no-deep-entropy` to turn off the deep-mode entropy checks.
+- CI on Python 3.9 to 3.13 with an 80% coverage gate, and a `make benchmark` target.
 - **Detection engine factored out into `scansecret-core`**, consumed independently by `scansecret`
   (filesystem secret scanner) and `snmp-pentest-tool` (shared string/entropy helpers and the
   finding schema), so all three tools run the same detection code instead of divergent hand-copies.
@@ -76,15 +95,14 @@ versions are git-derived (`setuptools-scm`), so every commit on `main` is its ow
   and Benchmark (the comparison with its caveats).
 - **`CHANGELOG.md`** (this file).
 
-### Changed
-- **README restructured** into a front-door shape — what it is and why vs Snaffler / gitleaks /
-  betterleaks / trufflehog / detect-secrets; the benchmark headline with caveats; a compact manual;
-  and the engagement methodology. The exhaustive per-flag reference and detection internals moved to
-  the docs site; the README links out to keep it skimmable.
+### Security
+- Inherits the scansecret-core v0.3.0 per-file extraction cap, which bounds memory on hostile
+  or oversized documents.
 
-### Notes
-- All of the above is additive: every existing flag, output file and default behaviour (including
-  the `--max-auth-fail` lockout guard) is unchanged.
+## [0.1.0]
+
+First public release (`e315a1f`). Its capabilities are summarised under
+[Capabilities](#capabilities) below.
 
 ## Detection quality (benchmarked)
 

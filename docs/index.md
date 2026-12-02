@@ -7,6 +7,10 @@ It puts a git-grade secret engine behind an SMB walker and adds the AD-specific,
 !!! warning "Authorised use only"
     sharesift is **read-only** — it never writes, deletes or changes anything on a share — but reading every file on a file server is loud and generates server-side read-audit events (4663 / 5145). Point it only at environments you are authorised to assess.
 
+## How it works
+
+sharesift authenticates once, alone, then lists the shares the account can read and walks them. Name and path classifiers pick files, content rules read them (Office, spreadsheets, PDF, zip and GPP `cpassword` included), and validators plus context scoring rank each hit. Findings stream live and are written as JSON, CSV and Markdown reports. See [Detection](detection.md) for the pipeline.
+
 ## Install
 
 ```bash
@@ -17,6 +21,10 @@ pipx inject sharesift pypdf                                     # optional: bett
 - **Python 3.9+.** Dependencies: impacket, PyYAML, regex, cryptography.
 - From a clone: `git clone https://github.com/imhasin/smb-sharesift.git && cd smb-sharesift && pipx install .` (or `pip install -e '.[dev]'` for development).
 - `pipx upgrade sharesift` always moves to the latest `main`, because the version is git-derived (`setuptools-scm`: `v0.1.0` tag + N commits → `0.1.1.devN+g<sha>`). If an install ever looks stale: `pipx install --force git+https://github.com/imhasin/smb-sharesift.git`.
+
+## Defaults
+
+A plain run is a deep run: `--mode deep`, `--min-severity info`, free-floating entropy on (`--no-deep-entropy` turns it off). `--scan-binaries`, `--include-admin-shares` and `--discover` are opt-in because they add load on the targets. Rate, thread and timeout defaults are unchanged. See the [Manual](manual.md) for every flag.
 
 ## Quick start
 
@@ -29,7 +37,7 @@ sharesift --discover-only --dc-ip 10.0.0.5 -u jdoe -d corp.local --os-filter Ser
 sharesift -T corp-hosts/hosts.txt -u jdoe -d corp.local
 
 # re-scan already-collected loot or a mounted share, no network
-sharesift --local /mnt/fileserver --mode deep --reveal
+sharesift --local /mnt/fileserver --reveal
 ```
 
 ## Where to go next
@@ -41,5 +49,7 @@ sharesift --local /mnt/fileserver --mode deep --reveal
 - :material-magnify-scan: **[Detection](detection.md)** — how the name/content/validator pipeline decides what is a secret.
 - :material-map-marker-path: **[Methodology](methodology.md)** — scope, stealth and triage front to back.
 - :material-chart-box: **[Benchmark](benchmark.md)** — the honest numbers vs Snaffler/gitleaks/trufflehog/detect-secrets, and the caveats.
+- :material-alert-circle-outline: **[Limitations and roadmap](limitations.md)** — what it does not do, and the NFS design that is deferred.
+- :material-history: **[Changelog](https://github.com/imhasin/smb-sharesift/blob/main/CHANGELOG.md)** — what changed, release by release.
 
 </div>

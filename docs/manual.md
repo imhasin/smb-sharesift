@@ -15,7 +15,12 @@ Two ways to choose what gets scanned:
 
 Both stream findings live and write JSON + CSV + Markdown reports at the end.
 
+!!! note "Defaults"
+    The defaults favour coverage: `--mode deep` and `--min-severity info`, with free-floating entropy on. `--scan-binaries`, `--include-admin-shares` and `--discover` stay opt-in because they add load on the targets. The rate, thread and timeout defaults (`--threads 16`, `--per-host 8`, `--timeout 15`, no rate limit) are unchanged. Use `--mode normal` or `--mode quick`, `--min-severity`, and `--no-deep-entropy` to narrow a run.
+
 ## Targets
+
+Targets accept a hostname/IP, a CIDR (`10.0.0.0/24`), a range (`10.0.0.1-50`), a file of those, or a comma list. Credentials accept `-u jdoe -d corp.local`, `-u 'CORP\jdoe'` or `-u jdoe@corp.local`; the password can be prompted or come from `SHARESIFT_PASSWORD`.
 
 ```bash
 sharesift -t fs01.corp.local -u jdoe -d corp.local            # one host
@@ -29,7 +34,7 @@ sharesift --local /mnt/share                                   # a local dir, no
 | Flag | Default | Effect |
 |---|---|---|
 | `-t, --target HOST\|CIDR\|RANGE\|FILE` | — | Host, hostname, CIDR (`10.0.0.0/24`), range (`10.0.0.1-50`) or a file of those; repeatable / comma-separated. |
-| `--discover` | off | Find every enabled computer account in the domain over LDAP (same credentials) and scan all their shares; combines with `-t`. |
+| `--discover` | off | Find every enabled computer account in the domain over LDAP (same credentials) and scan all their shares; combines with `-t`. Opt-in because it widens the scan to every host it finds. |
 | `--discover-only` | off | LDAP discovery only: write the host list to `<output>/hosts.txt` and exit without scanning. |
 | `--dc, --dc-ip IP\|HOST` | the domain name | DC for `--discover` (an IP is fine); also the KDC for Kerberos. |
 | `--allow-foreign-hosts` | off | Discovery: also scan computers whose `dNSHostName` is outside the domain (default: dropped). |
@@ -96,29 +101,30 @@ sharesift -t fs01.corp.local --creds-file creds.yml -u otheruser   # -u override
 ## Scope
 
 ```bash
-sharesift -t fs01 -u jdoe -d corp.local --mode deep
+sharesift -t fs01 -u jdoe -d corp.local --mode normal           # skip unknown-type sniffing and entropy
 sharesift -t dc01 -u jdoe -d corp.local --share SYSVOL --share NETLOGON
 sharesift -t fs01 -u jdoe -d corp.local --max-size 1M --max-depth 12 --exclude-dir 'backup|archive|old'
 ```
 
 | Flag | Default | Effect |
 |---|---|---|
-| `--mode {quick,normal,deep}` | normal | `quick`: names + high-value files only **[noise: light]**. `normal`: all text/config/script/Office/PDF/zip **[noise: moderate]**. `deep`: also unknown file types, binary strings, free-floating entropy **[noise: heavy — many more file opens/reads]**. |
+| `--mode {quick,normal,deep}` | deep | `deep`: `normal` plus sniffing of unknown-extension files and the free-floating entropy rule **[noise: heaviest of the three]**. `normal`: all text/config/script/Office/PDF/zip, without the unknown-extension sniffing and entropy rule **[noise: moderate]**. `quick`: names + high-value files only, no content analysis of anything else **[noise: light]**. |
 | `--share GLOB` | all | Only walk shares matching this glob (repeatable). |
 | `--exclude-share GLOB` | — | Skip shares matching this glob. |
-| `--include-admin-shares` | off | Also walk `C$`/`ADMIN$`-style shares (a readable admin share is always reported). |
+| `--include-admin-shares` | off | Also walk `C$`/`ADMIN$`-style shares (a readable admin share is always reported). Opt-in because it adds target load. |
 | `--exclude-dir REGEX` | — | Skip directories whose share-relative path matches. |
 | `--max-depth N` | 30 | Maximum directory depth. |
-
-!!! info "Noise, by action"
-    `--discover` (LDAP) is quiet — one authenticated bind plus a paged search against the DC, no SMB traffic yet. The share walk itself is light in `quick`, moderate in `normal`, and clearly heavier in `deep` / with `--scan-binaries` (many more file opens, which is the dominant source of SMB object-access audit events — see **[Detection → Safety and noise](detection.md#safety-and-noise)** for the full breakdown and what shows up in server-side logging).
 | `--max-size SIZE` | 4M text / 20M docs | Max bytes read per file, e.g. `2M`, `500K`. |
 | `--max-time SEC` | none | Stop after this many seconds and write partial results. |
+
+!!! info "Noise, by action"
+    `--discover` (LDAP) is quiet — one authenticated bind plus a paged search against the DC, no SMB traffic yet. The share walk itself is light in `quick`, moderate in `normal`, and heaviest in `deep` (the default) and with `--scan-binaries` (many more file opens, which is the dominant source of SMB object-access audit events — see **[Detection → Safety and noise](detection.md#safety-and-noise)** for the full breakdown and what shows up in server-side logging).
 
 ## Detection
 
 ```bash
 sharesift -t fs01 -u jdoe -d corp.local --min-severity high
+sharesift -t fs01 -u jdoe -d corp.local --no-deep-entropy
 sharesift -t fs01 -u jdoe -d corp.local --no-pii --disable-rule 'gl.*'
 sharesift -t fs01 -u jdoe -d corp.local --rules corp.yml --categories credential,token
 ```
@@ -131,9 +137,10 @@ sharesift -t fs01 -u jdoe -d corp.local --rules corp.yml --categories credential
 | `--categories LIST` | all | Only these categories: `credential,token,cloud,key,hash,vault,pii,…`. |
 | `--no-pii` | off | Skip PII / payment-card rules. |
 | `--no-vendor-rules` | off | Skip the imported gitleaks provider-token rules. |
-| `--deep-entropy` | off | Flag high-entropy strings with no keyword context (noisy as in false positives — it runs on bytes already read, so it does not by itself add SMB traffic). |
-| `--scan-binaries` | off | Extract and scan printable strings from exe/dll/dmp/db files **[noise: heavy — many extra file reads/extractions]**. |
-| `--min-severity {info,low,medium,high,critical}` | low | Lowest severity to report. |
+| `--deep-entropy` | on in `--mode deep` | Flag high-entropy strings with no keyword context. Already on in `deep`; this enables it in the other modes. Noisy as in false positives, but it runs on bytes already read, so it does not by itself add SMB traffic. |
+| `--no-deep-entropy` | off | Turn off the free-floating entropy rule that `--mode deep` enables. |
+| `--scan-binaries` | off | Extract and scan printable strings from exe/dll/dmp/db files. Opt-in because it reads whole binaries over the wire **[noise: heavy — many extra file reads/extractions]**. |
+| `--min-severity {info,low,medium,high,critical}` | info | Lowest severity to report; the default reports everything. |
 | `--min-confidence 0-1` | 0 | Drop findings below this confidence. |
 
 See **[Detection](detection.md)** for how the pipeline decides what counts as a secret.
