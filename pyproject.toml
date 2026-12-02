@@ -18,10 +18,8 @@ dependencies = [
     # SMB walk algorithm itself, belong there, not duplicated here. The
     # `smb` extra pulls in impacket, which this tool's own SMB connection
     # handling (auth, credentials file, host discovery) still needs directly.
-    # Pinned by commit, not the v0.1.0 tag: pushing tags to this repo is blocked for this
-    # session (branch pushes work, tag pushes return 403) - swap to @v0.1.0 once that tag
-    # exists on the remote (e.g. pushed by Neel, or via a GitHub Release).
-    "scansecret-core[smb,pdf,image] @ git+https://github.com/imhasin/scansecret-core.git@5e3f623ca6612300c386e7ebd1648dfe98dd6d16",
+    # Pinned to a scansecret-core release tag.
+    "scansecret-core[smb,pdf,image] @ git+https://github.com/imhasin/scansecret-core.git@v0.3.0",
 ]
 
 [project.optional-dependencies]

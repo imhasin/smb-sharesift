@@ -102,7 +102,7 @@ a handful are legitimate (test fixtures, doc examples with real-looking tokens),
   they score near zero on those classes by design. Snaffler is the closest peer for share auditing. The API-key column is where the
   token scanners are strongest.
 - **Defaults for everyone.** No tool was tuned: gitleaks/betterleaks default rules, trufflehog with `--no-verification` (no network),
-  detect-secrets with all plugins and `--all-files`, sharesift with its defaults (`--min-severity low`) plus a `--min-severity high` row.
+  detect-secrets with all plugins and `--all-files`, sharesift with the defaults of the time (`--mode normal --min-severity low`; these results predate the 0.2.0 deep/info defaults) plus a `--min-severity high` row.
 - **Snaffler was replayed, not run.** Snaffler is .NET and only reads live SMB shares. `bench/snaffler_replay.py` loads Snaffler's own,
   unmodified rule TOMLs and re-implements its directory/file/relay/content pipeline in Python. Close, not bit-identical (Python `re` vs .NET regex;
   stock Snaffler does no Office/PDF parsing, and neither does the replay).
