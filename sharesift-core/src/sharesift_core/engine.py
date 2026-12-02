@@ -237,6 +237,7 @@ class Engine:
         self._legacy_exts = set(self.policy.get("legacy_doc_exts", []))
         self._pdf_exts = set(self.policy.get("pdf_exts", []))
         self._archive_exts = set(self.policy.get("archive_exts", []))
+        self._image_exts = set(self.policy.get("image_exts", []))
         self._binary_exts = set(self.policy.get("binary_exts", []))
         self._sniff_max = int(self.policy.get("sniff_max_size", 1048576))
         self._unknown_max = int(self.policy.get("unknown_ext_max_size", 262144))
@@ -280,7 +281,7 @@ class Engine:
             d.scan = d.scan and d.priority <= 1
         else:
             if not d.scan:
-                if ext in self._text_exts or ext in self._doc_exts or ext in self._legacy_exts or ext in self._pdf_exts or ext in self._archive_exts:
+                if ext in self._text_exts or ext in self._doc_exts or ext in self._legacy_exts or ext in self._pdf_exts or ext in self._archive_exts or ext in self._image_exts:
                     d.scan = True
                     d.priority = max(d.priority, 2)
                 elif self.opts.scan_binaries and ext in self._binary_exts:
@@ -296,9 +297,9 @@ class Engine:
                     d.scan = True  # unknown extension: sniff
                     d.priority = 4
         d.max_size = self._size_limit(ext)
-        if d.scan and ctx.size and ctx.size > d.max_size and ext in (self._doc_exts | self._legacy_exts | self._pdf_exts | self._archive_exts):
+        if d.scan and ctx.size and ctx.size > d.max_size and ext in (self._doc_exts | self._legacy_exts | self._pdf_exts | self._archive_exts | self._image_exts):
             d.scan = False  # containers can't be head-truncated
-        known = self._text_exts | self._doc_exts | self._legacy_exts | self._pdf_exts | self._archive_exts
+        known = self._text_exts | self._doc_exts | self._legacy_exts | self._pdf_exts | self._archive_exts | self._image_exts
         if d.scan and ext not in known and not d.flags and ctx.size and mode != "deep":
             if ctx.size > (self._sniff_max if ext == "" else self._unknown_max):
                 d.scan = False  # unknown/no extension: only sniff small files unless deep
@@ -311,6 +312,8 @@ class Engine:
             return int(self.policy.get("doc_max_size", 20971520))
         if ext in self._archive_exts:
             return int(self.policy.get("archive_max_size", 20971520))
+        if ext in self._image_exts:
+            return int(self.policy.get("image_max_size", 15728576))
         return int(self.policy.get("default_max_size", 4194304))
 
     @staticmethod
@@ -392,9 +395,14 @@ class Engine:
             segments.append(("document", "strings", extract.printable_strings(data)))
         elif kind == "pdf":
             segments.append(("document", "pdf", extract.pdf_text(data)))
+            segments.append(("document", "pdf-metadata", extract.pdf_metadata_text(data)))
         elif kind == "zip":
             if depth < self.opts.max_archive_depth:
                 findings += self._scan_archive(ctx, data, depth)
+        elif kind == "image":
+            segments.append(("document", "exif", extract.image_metadata_text(data)))
+            if self.opts.scan_binaries:
+                segments.append(("content", "strings", extract.printable_strings(data, limit=2_000_000)))
         elif kind == "binary":
             if self.opts.scan_binaries or self.opts.mode == "deep":
                 if ext in self._binary_exts or self.opts.scan_binaries:

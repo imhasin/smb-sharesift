@@ -35,10 +35,10 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence
 
 from .backend import AccessDenied, AuthError, Backend, BackendError, Credentials, Entry, ShareInfo, SMBBackend
-from .engine import Engine, FileCtx, Finding
+from sharesift_core.engine import Engine, FileCtx, Finding
 from .progress import SEV_ORDER, UI, Stats
 from .report import Sink
-from . import worker
+from sharesift_core import worker
 from .targets import port_open
 
 _ADMIN_SHARE = re.compile(r"^(?:[A-Za-z]\$|ADMIN\$)$", re.I)

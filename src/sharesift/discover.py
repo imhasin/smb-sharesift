@@ -24,7 +24,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Dict, Iterable, List, Optional, Protocol
 
-from .textutil import valid_hostname
+from sharesift_core.textutil import valid_hostname
 
 # Microsoft FILETIME: 100 ns ticks since 1601-01-01
 _EPOCH_DIFF = 11644473600

@@ -4,5 +4,5 @@ __pycache__/
 dist/
 build/
 .pytest_cache/
-sharesift-*/
+/sharesift-[0-9]*/
 site/

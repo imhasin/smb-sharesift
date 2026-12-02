@@ -10,6 +10,26 @@ versions are git-derived (`setuptools-scm`), so every commit on `main` is its ow
 ## [Unreleased]
 
 ### Added
+- **Detection engine factored out into `sharesift-core`**, a separate, independently installable
+  package in the `sharesift-core/` subdirectory of this repo. sharesift now *depends on* it instead
+  of containing the engine; the same package is consumed by `fs-sharesift` (new filesystem secret
+  scanner) and `snmp-pentest-tool` (shared string/entropy helpers and the finding schema), so all
+  three tools run the same detection code instead of divergent hand-copies. See
+  `sharesift-core/README.md` for the install/dev instructions.
+- **Image EXIF/XMP metadata extraction** (`.jpg/.jpeg/.png/.tif/.tiff/.heic/.heif/.avif/.webp`):
+  camera/author/GPS EXIF tags (via Pillow, if installed) and any embedded XMP packet are pulled and
+  scanned like any other document text. These extensions were previously in the hard discard list;
+  they are now classified and size-capped like other document types (`image_max_size`, default 15 MB).
+- **PDF document metadata**: the Info dictionary (Author/Producer/Creator/Keywords/Subject/dates)
+  and embedded XMP packet are now extracted in addition to page text (`pdf_metadata_text`), with a
+  dependency-free regex fallback when `pypdf` can't parse a file.
+- **Office document properties** (`docProps/core.xml`, `app.xml`, `custom.xml`, ODF `meta.xml`):
+  author, "last modified by", company, manager and custom properties are now extracted as labelled
+  fields, not just the document body.
+- **First-class email/identity findings** (`pii.email-address`, `pii.metadata-identity`): a bare
+  email address, or a username/author name surfaced by the metadata extraction above, is now its
+  own (low-severity, `--no-pii`-gated) finding — previously a username was only ever captured as
+  *context* next to a password, never reported on its own.
 - **`--json`**: writes `findings.schema.json`, one JSON document in a shared cross-tool finding
   schema (`schema_version` "1.0" — the same shape emitted by several of imhasin's pentest tools:
   `tool`, `tool_version`, `target`, `generated_at`, `findings[]` with `target`/`finding_type`/

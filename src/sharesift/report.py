@@ -13,9 +13,11 @@ from collections import Counter, defaultdict
 from typing import Dict, List, Optional
 
 from . import __version__
-from .engine import Finding
+from sharesift_core.engine import Finding
+from sharesift_core.schema import SCHEMA_VERSION  # noqa: F401  (re-exported: tests/other code import it from here)
+from sharesift_core import schema as _schema
 from .progress import SEV_ORDER, fmt_bytes
-from .textutil import term_safe
+from sharesift_core.textutil import term_safe
 
 CSV_FIELDS = [
     "severity", "score", "confidence", "rule_id", "rule_name", "category", "host", "share", "path", "unc", "member",
@@ -74,12 +76,12 @@ def sort_findings(fs: List[Finding]) -> List[Finding]:
 # Shared cross-tool finding schema (schema_version "1.0")
 #
 # The same shape is emitted, verbatim, by several of imhasin's pentest tools
-# so findings from an SMB scan, an SNMP sweep etc. can be merged/diffed/fed
-# into one pipeline without a tool-specific adapter. Do not rename these keys
-# without updating the other tools that share the schema.
+# so findings from an SMB scan, a filesystem audit, an SNMP sweep etc. can be
+# merged/diffed/fed into one pipeline without a tool-specific adapter. The
+# schema itself (key names, envelope, Markdown write-up) lives in
+# sharesift-core's ``schema`` module - this is the ONE place it is defined;
+# do not hand-roll another copy here or in another tool.
 # --------------------------------------------------------------------------
-
-SCHEMA_VERSION = "1.0"
 
 
 def shared_finding(f: Finding, generated_at: str) -> dict:
@@ -90,15 +92,15 @@ def shared_finding(f: Finding, generated_at: str) -> dict:
     what sharesift already considers safe to print."""
     evidence = f.secret or term_safe(f.snippet[:200], keep="\t")
     target = f.unc + (f"!{f.member}" if f.member else "")
-    return {
-        "target": target,
-        "finding_type": f.rule_id,
-        "severity": f.severity,
-        "evidence": evidence,
-        "timestamp": generated_at,
-        "description": f.rule_name,
-        "recommendation": f.hint,
-        "metadata": {
+    return _schema.build_finding(
+        target=target,
+        finding_type=f.rule_id,
+        severity=f.severity,
+        evidence=evidence,
+        timestamp=generated_at,
+        description=f.rule_name,
+        recommendation=f.hint,
+        metadata={
             "category": f.category,
             "score": f.score,
             "confidence": round(f.confidence, 2),
@@ -115,27 +117,20 @@ def shared_finding(f: Finding, generated_at: str) -> dict:
             "also": list(f.also),
             "notes": list(f.notes),
         },
-    }
+    )
 
 
 def shared_schema_doc(fs: List[Finding], target: str, generated_at: str) -> dict:
     """The whole-run document for ``--json``: one JSON object matching the shared
     schema, not a stream - see ``Sink``/``findings.jsonl`` for the live stream."""
-    return {
-        "schema_version": SCHEMA_VERSION,
-        "tool": "sharesift",
-        "tool_version": __version__,
-        "target": target,
-        "generated_at": generated_at,
-        "findings": [shared_finding(f, generated_at) for f in fs],
-    }
+    return _schema.schema_doc(
+        findings=[shared_finding(f, generated_at) for f in fs],
+        tool="sharesift", tool_version=__version__, target=target, generated_at=generated_at,
+    )
 
 
 def write_shared_json(outdir: str, doc: dict) -> str:
-    p = os.path.join(outdir, "findings.schema.json")
-    with open_private(p, "w", encoding="utf-8") as fh:
-        json.dump(doc, fh, indent=2, ensure_ascii=False)
-    return p
+    return _schema.write_shared_json(outdir, doc)
 
 
 def write_findings_report(outdir: str, fs: List[Finding], target: str, generated_at: str) -> str:
@@ -144,59 +139,8 @@ def write_findings_report(outdir: str, fs: List[Finding], target: str, generated
     bullet per occurrence - closer to how a SysReptor finding or an Obsidian note
     is structured than ``report.md`` (``--format md``), which stays the flat,
     per-occurrence operational report."""
-    p = os.path.join(outdir, "findings-report.md")
-    with open_private(p, "w", encoding="utf-8") as fh:
-        fh.write(_findings_report_markdown(fs, target, generated_at))
-    return p
-
-
-def _findings_report_markdown(fs: List[Finding], target: str, generated_at: str) -> str:
-    groups: Dict[tuple, List[Finding]] = defaultdict(list)
-    for f in fs:
-        groups[(f.severity, f.rule_id)].append(f)
-    o = [
-        "---",
-        "tool: sharesift",
-        f"target: {target}",
-        f"generated_at: {generated_at}",
-        "tags: [pentest, sharesift, smb]",
-        "---",
-        "",
-        "# sharesift findings",
-        "",
-        f"- Target: `{_md_cell(target)}`",
-        f"- Generated: {generated_at}",
-        f"- Findings: **{len(fs)}**",
-        "",
-    ]
-    for sev in SEV_ORDER:
-        keys = sorted((k for k in groups if k[0] == sev), key=lambda k: k[1])
-        if not keys:
-            continue
-        o.append(f"## {sev.capitalize()}")
-        o.append("")
-        for key in keys:
-            items = groups[key]
-            rep = items[0]
-            o.append(f"### {_md_cell(rep.rule_name)} (`{rep.rule_id}`)")
-            o.append("")
-            o.append(f"- Severity: **{sev}**  ·  Category: `{rep.category}`  ·  Affected locations: {len(items)}")
-            if rep.hint:
-                o.append(f"- Recommendation: {term_safe(rep.hint)}")
-            o.append("")
-            o.append("| Target | Evidence |")
-            o.append("|---|---|")
-            for it in items[:200]:
-                evid = it.secret or term_safe(it.snippet[:120], keep="\t")
-                loc = it.unc + (f"!{it.member}" if it.member else "")
-                o.append(f"| `{_md_cell(loc)}` | `{_md_cell(evid)}` |")
-            if len(items) > 200:
-                o.append(f"| … | _{len(items) - 200} more - see findings.jsonl_ |")
-            o.append("")
-    if not fs:
-        o.append("_No findings._")
-        o.append("")
-    return "\n".join(o)
+    findings = [shared_finding(f, generated_at) for f in fs]
+    return _schema.write_findings_report(outdir, findings, tool="sharesift", target=target, generated_at=generated_at, tags=["pentest", "sharesift", "smb"])
 
 
 def reuse_groups(fs: List[Finding]) -> List[dict]:

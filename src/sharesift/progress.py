@@ -31,7 +31,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Deque, Dict, Optional, Tuple
 
-from .textutil import term_safe
+from sharesift_core.textutil import term_safe
 
 SEV_ORDER = ["critical", "high", "medium", "low", "info"]
 _COL = {

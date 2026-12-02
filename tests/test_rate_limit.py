@@ -8,10 +8,10 @@ import time
 import pytest
 
 from sharesift.backend import Backend, Entry, ShareInfo
-from sharesift.engine import Engine, EngineOptions
+from sharesift_core.engine import Engine, EngineOptions
 from sharesift.progress import UI, Stats
 from sharesift.report import Sink
-from sharesift.rules import load_ruleset
+from sharesift_core.rules import load_ruleset
 from sharesift.scanner import ScanOptions, Scanner, _RateLimiter
 
 

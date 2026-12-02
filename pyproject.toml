@@ -11,13 +11,17 @@ license = { text = "MIT" }
 requires-python = ">=3.9"
 dependencies = [
     "impacket>=0.12.0,<0.15",
-    "PyYAML>=6.0.1,<7",
-    "regex>=2023.0",
-    "cryptography>=48.0.1",  # older releases have published CVEs
+    # The detection engine (rule loading, format sniffing/extraction, scoring,
+    # validators) lives in sharesift-core, a separate package in the
+    # sharesift-core/ subdirectory of this same repo - see its README. It is
+    # also consumed, independently, by fs-sharesift and snmp-pentest-tool, so
+    # changes to detection logic belong there, not duplicated here.
+    "sharesift-core @ git+https://github.com/imhasin/smb-sharesift.git#subdirectory=sharesift-core",
 ]
 
 [project.optional-dependencies]
 pdf = ["pypdf>=6.21.4,<8"]  # pypdf < 6.21.4 has many parser DoS CVEs; PDFs on shares are untrusted
+image = ["Pillow>=10.3.0"]  # EXIF/XMP metadata extraction for images found on shares
 dev = ["pytest>=8.0"]
 
 [project.scripts]
@@ -25,9 +29,6 @@ sharesift = "sharesift.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
-
-[tool.setuptools.package-data]
-sharesift = ["data/*.yml", "data/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

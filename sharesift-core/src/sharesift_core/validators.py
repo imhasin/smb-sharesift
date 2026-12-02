@@ -467,7 +467,7 @@ def _bip39_words() -> set:
         import importlib.resources as ir
 
         try:
-            _BIP39 = set(ir.files("sharesift").joinpath("data/bip39_english.txt").read_text().split())
+            _BIP39 = set(ir.files("sharesift_core").joinpath("data/bip39_english.txt").read_text().split())
         except Exception:
             _BIP39 = set()
     return _BIP39
