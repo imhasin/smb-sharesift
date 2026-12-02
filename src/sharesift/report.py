@@ -13,11 +13,11 @@ from collections import Counter, defaultdict
 from typing import Dict, List, Optional
 
 from . import __version__
-from sharesift_core.engine import Finding
-from sharesift_core.schema import SCHEMA_VERSION  # noqa: F401  (re-exported: tests/other code import it from here)
-from sharesift_core import schema as _schema
+from scansecret_core.detectors.engine import Finding
+from scansecret_core.schema import SCHEMA_VERSION  # noqa: F401  (re-exported: tests/other code import it from here)
+from scansecret_core import schema as _schema
 from .progress import SEV_ORDER, fmt_bytes
-from sharesift_core.textutil import term_safe
+from scansecret_core.detectors.textutil import term_safe
 
 CSV_FIELDS = [
     "severity", "score", "confidence", "rule_id", "rule_name", "category", "host", "share", "path", "unc", "member",
@@ -79,7 +79,7 @@ def sort_findings(fs: List[Finding]) -> List[Finding]:
 # so findings from an SMB scan, a filesystem audit, an SNMP sweep etc. can be
 # merged/diffed/fed into one pipeline without a tool-specific adapter. The
 # schema itself (key names, envelope, Markdown write-up) lives in
-# sharesift-core's ``schema`` module - this is the ONE place it is defined;
+# scansecret-core's ``schema`` module - this is the ONE place it is defined;
 # do not hand-roll another copy here or in another tool.
 # --------------------------------------------------------------------------
 

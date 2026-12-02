@@ -4,10 +4,10 @@ import stat
 import zipfile
 import zlib
 
-from sharesift_core import extract
+from scansecret_core.adapters import formats as extract
 from sharesift.discover import parse_entry
 from sharesift.report import open_private, private_dir
-from sharesift_core.textutil import term_safe, valid_hostname
+from scansecret_core.detectors.textutil import term_safe, valid_hostname
 
 
 def test_term_safe_escapes_ansi_and_osc():

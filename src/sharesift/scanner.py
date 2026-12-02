@@ -34,11 +34,11 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence
 
-from .backend import AccessDenied, AuthError, Backend, BackendError, Credentials, Entry, ShareInfo, SMBBackend
-from sharesift_core.engine import Engine, FileCtx, Finding
+from scansecret_core.adapters.smb import AccessDenied, AuthError, Backend, BackendError, Credentials, Entry, ShareInfo, SMBBackend
+from scansecret_core.detectors.engine import Engine, FileCtx, Finding
 from .progress import SEV_ORDER, UI, Stats
 from .report import Sink
-from sharesift_core import worker
+from scansecret_core import worker
 from .targets import port_open
 
 _ADMIN_SHARE = re.compile(r"^(?:[A-Za-z]\$|ADMIN\$)$", re.I)

@@ -9,13 +9,26 @@ versions are git-derived (`setuptools-scm`), so every commit on `main` is its ow
 
 ## [Unreleased]
 
+### Changed
+- **Detection engine moved to its own repo**, [`imhasin/scansecret-core`](https://github.com/imhasin/scansecret-core)
+  (previously a `scansecret-core/` subdirectory of this repo). sharesift now depends on it via
+  `scansecret-core[smb,pdf,image]` rather than a git-subdirectory install. The package is further
+  split into two layers there: **detectors** (source-agnostic rule loading, scoring, validators)
+  and **source adapters** (the SMB share-walking algorithm itself, plus filesystem and SNMP
+  walkers for `scansecret` and `snmp-pentest-tool`, and the PDF/EXIF/Office/binary-strings
+  decoders). This repo's own `backend.py` (the `Backend`/`SMBBackend`/`LocalBackend` protocol) and
+  `scanner.py`'s per-directory walk algorithm moved there too, as `scansecret_core.adapters.smb`;
+  what stays here is credential/host-discovery handling (`discover.py`, `credsfile.py`), the
+  priority-queue/rate-limiting/per-host-concurrency orchestration, and CLI/report-formatting glue -
+  genuinely tool-specific policy with no equivalent in a generic "walk one share" adapter. No
+  behaviour change; full test suite green (88 passed, 21 skipped, same as before this move).
+
 ### Added
-- **Detection engine factored out into `sharesift-core`**, a separate, independently installable
-  package in the `sharesift-core/` subdirectory of this repo. sharesift now *depends on* it instead
-  of containing the engine; the same package is consumed by `fs-sharesift` (new filesystem secret
-  scanner) and `snmp-pentest-tool` (shared string/entropy helpers and the finding schema), so all
-  three tools run the same detection code instead of divergent hand-copies. See
-  `sharesift-core/README.md` for the install/dev instructions.
+- **Detection engine factored out into `scansecret-core`**, consumed independently by `scansecret`
+  (filesystem secret scanner) and `snmp-pentest-tool` (shared string/entropy helpers and the
+  finding schema), so all three tools run the same detection code instead of divergent hand-copies.
+  See [imhasin/scansecret-core](https://github.com/imhasin/scansecret-core)'s README for install/dev
+  instructions.
 - **Image EXIF/XMP metadata extraction** (`.jpg/.jpeg/.png/.tif/.tiff/.heic/.heif/.avif/.webp`):
   camera/author/GPS EXIF tags (via Pillow, if installed) and any embedded XMP packet are pulled and
   scanned like any other document text. These extensions were previously in the hard discard list;

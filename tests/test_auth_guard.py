@@ -12,11 +12,11 @@ import time
 import pytest
 
 from sharesift import discover as d
-from sharesift.backend import AuthError, Backend, BackendError, ShareInfo
-from sharesift_core.engine import Engine, EngineOptions
+from scansecret_core.adapters.smb import AuthError, Backend, BackendError, ShareInfo
+from scansecret_core.detectors.engine import Engine, EngineOptions
 from sharesift.progress import UI, Stats
 from sharesift.report import Sink
-from sharesift_core.rules import load_ruleset
+from scansecret_core.detectors.rules import load_ruleset
 from sharesift.scanner import Scanner, ScanOptions
 
 
