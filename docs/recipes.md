@@ -71,14 +71,23 @@ sharesift -t dc01 -u jdoe -d corp.local --share SYSVOL --share NETLOGON --min-se
 
 ```bash
 # a mounted share, a DFIR image, collected loot — same engine, no network
-sharesift --local /mnt/fileserver --mode deep
+sharesift --local /mnt/fileserver
 sharesift --local ./loot --reveal          # unmasked, for your own triage box
 ```
 
-## Go deep on a few important servers
+## Include binaries on a few important servers
+
+Deep mode is the default. `--scan-binaries` is opt-in because it reads whole executables, DLLs, dumps and databases over the wire.
 
 ```bash
-sharesift -t fs01,fs02,dc01 -u jdoe -d corp.local --mode deep --scan-binaries -o deepdive
+sharesift -t fs01,fs02,dc01 -u jdoe -d corp.local --scan-binaries -o deepdive
+```
+
+## A lighter pass than the default
+
+```bash
+sharesift -t fs01 -u jdoe -d corp.local --mode normal --min-severity low   # no unknown-type sniffing, no info-level hits
+sharesift -t fs01 -u jdoe -d corp.local --no-deep-entropy                  # deep mode without the free-floating entropy rule
 ```
 
 ## Keep it quiet on a fragile target

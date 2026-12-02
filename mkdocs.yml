@@ -72,3 +72,5 @@ nav:
   - Detection: detection.md
   - Methodology: methodology.md
   - Benchmark: benchmark.md
+  - Limitations: limitations.md
+  - Changelog: https://github.com/imhasin/smb-sharesift/blob/main/CHANGELOG.md

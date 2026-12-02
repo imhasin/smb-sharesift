@@ -16,9 +16,9 @@ Discovery is scoped to the domain you name (`-d corp.local`), and a planted `dNS
 
 ## 2. Pick a depth that matches the target
 
+- `--mode deep` (default) — all text/config/script/Office/PDF/zip content, plus sniffing of unknown-extension files and the free-floating entropy rule (`--no-deep-entropy` turns that rule off). Add `--scan-binaries` where installers/dumps live; it is opt-in because it reads whole binaries over the wire.
+- `--mode normal` — the same content reads without the unknown-type sniffing and entropy rule. A moderate-load choice when deep is more than the target should carry.
 - `--mode quick` — names + high-value files (SYSVOL scripts, configs, vault/key files). The right first pass over an unknown estate, and the right mode for fragile servers.
-- `--mode normal` (default) — all text/config/script/Office/PDF/zip content.
-- `--mode deep` — also unknown file types, binary strings and free-floating entropy; add `--scan-binaries` where installers/dumps live. Reserve it for a handful of important servers.
 
 ## 3. Stay quiet where it matters
 
@@ -34,11 +34,11 @@ The first logon is always made alone, so a wrong credential stops the run after 
 
 ## 4. Triage by severity, then by reuse
 
-Start high, widen as time allows:
+The default reports everything (`--min-severity info`), so start high and widen as time allows:
 
 ```bash
 sharesift -t fs01 -u jdoe -d corp.local --min-severity high      # cleartext/decrypted passwords, keys, GPP cpassword, NTDS/hives
-# then drop to medium / low for the long tail
+# then drop to medium / low / info for the long tail
 ```
 
 The report ranks **affected shares by severity** and surfaces **credential reuse** — the same secret fingerprint appearing in several files. A reused service-account password is usually the single highest-value finding on a box, so read the reuse list before the per-finding list.
@@ -78,4 +78,4 @@ sharesift -t fs01 -u jdoe -d corp.local --report    # findings-report.md: groupe
 
 ## 7. Beyond SMB
 
-The share walk, credential model and reporting are built around a small `Backend` interface (`SMBBackend` today, `LocalBackend` for already-collected loot). NFS export enumeration is the natural next protocol and is sketched, not shipped, in this release — see the **Roadmap** section of the README for the design and why it's deferred rather than half-built.
+The share walk, credential model and reporting are built around a small `Backend` interface (`SMBBackend` today, `LocalBackend` for already-collected loot). NFS export enumeration is the natural next protocol and is sketched, not shipped, in this release — see [Limitations and roadmap](limitations.md) for the design and why it is deferred rather than half-built.
