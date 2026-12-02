@@ -13,10 +13,10 @@ from typing import List, Optional
 from . import __version__
 from .backend import Credentials, LocalBackend, SMBBackend
 from .credsfile import CredsFileError, load_creds_file, merge as merge_creds_file
-from .engine import Engine, EngineOptions
+from sharesift_core.engine import Engine, EngineOptions
 from .progress import SEV_ORDER, UI, Stats, fmt_bytes, fmt_dur
 from .report import Sink, open_private, private_dir, shared_schema_doc, sort_findings, write_findings_report, write_reports, write_shared_json
-from .rules import RuleError, load_ruleset
+from sharesift_core.rules import RuleError, load_ruleset
 from .scanner import ScanOptions, Scanner
 from .selftest import run_selftests
 from .discover import DiscoveryError, ImpacketLdap, discover as ldap_discover

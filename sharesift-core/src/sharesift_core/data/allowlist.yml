@@ -235,9 +235,12 @@ discard:
     - '[\\/](?:__pycache__|\.cache|\.npm|\.gradle[\\/]caches|\.m2[\\/]repository)(?:[\\/]|$)'
     - '[\\/]\$recycle\.bin(?:[\\/]|$)'
     - '[\\/]system volume information(?:[\\/]|$)'
-  # never read these, never report on them
+  # never read these, never report on them.
+  # NOTE: common image extensions that can carry EXIF/XMP metadata (.jpg/.jpeg/.png/.tif/
+  # .tiff/.heic/.heif/.avif/.webp) are deliberately NOT in this list - see scan_policy.image_exts
+  # and extract.image_metadata_text; only formats with no metadata-extraction support stay here.
   extensions:
-    [".jpg", ".jpeg", ".png", ".gif", ".bmp", ".ico", ".svg", ".tif", ".tiff", ".webp", ".psd", ".eps", ".xcf", ".heic", ".raw",
+    [".gif", ".bmp", ".ico", ".svg", ".psd", ".eps", ".xcf", ".raw",
      ".mp3", ".mp4", ".m4a", ".wav", ".avi", ".mkv", ".mov", ".wmv", ".flac", ".ogg", ".webm",
      ".ttf", ".otf", ".woff", ".woff2", ".eot", ".fon",
      ".css", ".less", ".scss", ".sass",

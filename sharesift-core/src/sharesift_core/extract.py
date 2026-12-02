@@ -23,15 +23,27 @@ _ZIP = (b"PK\x03\x04", b"PK\x05\x06")
 _OLE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 _OFFICE_ZIP_EXTS = {".docx", ".docm", ".dotx", ".xlsx", ".xlsm", ".xltx", ".pptx", ".pptm", ".odt", ".ods", ".odp", ".vsdx"}
 
+# Images that commonly carry EXIF/XMP/IPTC metadata (camera owner, GPS, software,
+# sometimes a stray comment field with a username or path). Magic bytes only -
+# no library needed just to recognise the format.
+_HEIF_BRANDS = (b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1", b"avif", b"avis")
+
+
+def _is_heif(head: bytes) -> bool:
+    return len(head) >= 12 and head[4:8] == b"ftyp" and head[8:12] in _HEIF_BRANDS
+
 
 def sniff(head: bytes, ext: str) -> str:
-    """Return text | office | ole | pdf | zip | binary."""
+    """Return text | office | ole | pdf | zip | image | binary."""
     if head.startswith(_ZIP):
         return "office" if ext in _OFFICE_ZIP_EXTS else "zip"
     if head.startswith(_OLE):
         return "ole"
     if head.startswith(b"%PDF"):
         return "pdf"
+    is_webp = len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WEBP"
+    if head.startswith(b"\xff\xd8\xff") or head.startswith(b"\x89PNG\r\n\x1a\n") or head.startswith((b"II*\x00", b"MM\x00*")) or _is_heif(head) or is_webp:
+        return "image"
     if head.startswith((b"\xff\xfe", b"\xfe\xff", b"\xef\xbb\xbf")):
         return "text"
     if not head:
@@ -159,7 +171,41 @@ def office_segments(data: bytes) -> List[Tuple[str, str]]:
         for n in names:
             if n.endswith(".xml") and not n.startswith("_rels"):
                 segs.append((n, _xml_text(rd(n))))
+    # document properties: Author / Company / "last modified by" / custom fields.
+    # People paste stray credentials into these almost as often as into comments,
+    # and nobody thinks to check them - same OPC layout for docx/xlsx/pptx. Labelled
+    # (not just _xml_text-stripped) so rules can anchor on "creator:"/"lastModifiedBy:".
+    for n in names:
+        if re.match(r"^docProps/(core|app|custom\d*)\.xml$", n) or n == "meta.xml":
+            text = _docprops_text(rd(n))
+            if text.strip():
+                segs.append((n, text))
     return segs
+
+
+_DOCPROPS_TAGS = (
+    "dc:creator", "dc:title", "dc:subject", "dc:description", "cp:lastModifiedBy", "cp:keywords",
+    "cp:category", "cp:contentStatus", "Company", "Manager", "meta:initial-creator", "meta:creator",
+)
+_DOCPROPS_RE = re.compile(
+    r"<(" + "|".join(re.escape(t) for t in _DOCPROPS_TAGS) + r")[^>]*>(.{0,4000}?)</\1>", re.S
+)
+_VT_RE = re.compile(r"<vt:\w+[^>]*>(.{0,2000}?)</vt:\w+>", re.S)
+
+
+def _docprops_text(xml: str) -> str:
+    """``docProps/core.xml`` & co: known identity/property fields as ``tag: value`` lines."""
+    out: List[str] = []
+    for m in _DOCPROPS_RE.finditer(xml):
+        val = unescape(_TAG.sub("", m.group(2)))
+        if val.strip():
+            out.append(f"{m.group(1).rsplit(':', 1)[-1]}: {val.strip()}")
+    # docProps/custom.xml: <property name="..."><vt:lpwstr>value</vt:lpwstr></property>
+    for pm in re.finditer(r'<property[^>]*name="([^"]*)"[^>]*>(.{0,2000}?)</property>', xml, re.S):
+        vm = _VT_RE.search(pm.group(2))
+        if vm and vm.group(1).strip():
+            out.append(f"{pm.group(1)}: {unescape(vm.group(1).strip())}")
+    return "\n".join(out[:200])
 
 
 def _sheet_rows(xml: str, shared: List[str]) -> List[List[str]]:
@@ -227,6 +273,93 @@ def pdf_text(data: bytes) -> str:
             out.append("\n")
     txt = "".join(out)
     return txt if len(txt) > 20 else printable_strings(data, limit=300_000)
+
+
+_PDF_META_FIELDS = (b"Author", b"Producer", b"Creator", b"Keywords", b"Subject", b"Title", b"ModDate", b"CreationDate")
+# Bounded body ({0,2000}) so a hostile file full of "(((((..." can't make this
+# quadratic - the longest possible match is still O(1) per start position.
+_PDF_LIT_RE = re.compile(rb"/(" + b"|".join(_PDF_META_FIELDS) + rb")\s*\(((?:\\.|[^()\\]){0,2000})\)")
+_XMP_RE = re.compile(rb"<x:xmpmeta[\s\S]{0,200000}?</x:xmpmeta>")
+
+
+def pdf_metadata_text(data: bytes) -> str:
+    """Document Info dictionary + embedded XMP packet, as ``PDF:<Key>: <Value>`` lines.
+
+    ``pdf_text`` only pulls page *content*; the Info dict (Author, Producer,
+    custom fields) and the XMP packet are metadata nobody thinks to scrub
+    before sharing a PDF, and both have carried stray credentials/usernames
+    in real audits.
+    """
+    lines: List[str] = []
+    info = None
+    try:
+        from pypdf import PdfReader  # type: ignore
+
+        r = PdfReader(io.BytesIO(data))
+        info = r.metadata
+    except Exception:
+        info = None
+    if info:
+        for k, v in dict(info).items():
+            k = str(k).lstrip("/")
+            v = str(v).strip()
+            if v:
+                lines.append(f"PDF:{k}: {v[:2000]}")
+    else:  # no pypdf, or it couldn't parse this file: pull the Info dict literals by hand
+        for m in _PDF_LIT_RE.finditer(data[:5_000_000]):
+            key = m.group(1).decode("ascii")
+            val = m.group(2).decode("latin-1", "replace").replace("\\(", "(").replace("\\)", ")")
+            if val.strip():
+                lines.append(f"PDF:{key}: {val[:2000]}")
+    xm = _XMP_RE.search(data[:5_000_000])
+    if xm:
+        lines.append("PDF:XMP: " + _xml_text(xm.group(0).decode("utf-8", "replace"))[:4000])
+    return "\n".join(lines[:200])
+
+
+# ---------------------------------------------------------------- image metadata (EXIF/XMP)
+
+_EXIF_SKIP_TAGS = {"ExifVersion", "ComponentsConfiguration", "FlashPixVersion", "MakerNote", "PrintImageMatching"}
+
+
+def image_metadata_text(data: bytes) -> str:
+    """EXIF tags (incl. GPS) + embedded XMP packet, as ``EXIF:<Tag>: <Value>`` lines.
+
+    Uses Pillow for structured EXIF if it's installed; always tries the raw-bytes
+    XMP regex too (XMP is a plain XML packet, no library needed to find it).
+    Never raises: a corrupt/hostile image just yields no metadata.
+    """
+    lines: List[str] = []
+    try:
+        from PIL import ExifTags, Image
+
+        with Image.open(io.BytesIO(data)) as img:
+            img.verify()
+        with Image.open(io.BytesIO(data)) as img:
+            exif = img.getexif()
+            tagmap = ExifTags.TAGS
+            for tag_id, val in list(exif.items())[:300]:
+                name = tagmap.get(tag_id, str(tag_id))
+                if name in _EXIF_SKIP_TAGS:
+                    continue
+                if isinstance(val, bytes):
+                    val = val.decode("utf-8", "replace")
+                sval = str(val).strip()
+                if sval and len(sval) < 4000:
+                    lines.append(f"EXIF:{name}: {sval}")
+            try:
+                gps_ifd = exif.get_ifd(ExifTags.IFD.GPSInfo)
+            except Exception:
+                gps_ifd = {}
+            for tag_id, val in list(gps_ifd.items())[:50]:
+                name = ExifTags.GPSTAGS.get(tag_id, str(tag_id))
+                lines.append(f"EXIF:GPS{name}: {val}")
+    except Exception:
+        pass
+    xm = _XMP_RE.search(data[:2_000_000])
+    if xm:
+        lines.append("EXIF:XMP: " + _xml_text(xm.group(0).decode("utf-8", "replace"))[:4000])
+    return "\n".join(lines[:300])
 
 
 # ---------------------------------------------------------------- tables

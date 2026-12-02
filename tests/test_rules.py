@@ -1,4 +1,4 @@
-from sharesift.rules import load_ruleset
+from sharesift_core.rules import load_ruleset
 from sharesift.selftest import run_selftests
 
 

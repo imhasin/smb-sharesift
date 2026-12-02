@@ -399,3 +399,48 @@ content_rules:
         - "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<\nL898902C36UTO7408122F1204159ZE184226B<<<<<10"
       nomatch:
         - "P<UTO"
+
+  # ===================================================================== identity (standalone, not just a password's paired context)
+  - id: pii.email-address
+    name: "Email address"
+    severity: low
+    category: pii
+    confidence: 0.35
+    keywords: ["@"]
+    group: val
+    max_matches: 15
+    regex: |-
+      (?i)\b(?P<val>[a-z0-9][a-z0-9._%+\-]{0,63}@[a-z0-9](?:[a-z0-9\-]{0,62}\.)+[a-z]{2,24})\b
+    stopwords: [example.com, example.org, example.net, test.com, domain.com, yourdomain, email.com, noreply, no-reply, donotreply, foo@bar, user@host, name@domain, sentry.io, w3.org, schemas.microsoft, openxmlformats]
+    boost: [author, contact, "created by", owner, artist, "from:", "to:", "cc:", "sent by", username, login, "reply-to"]
+    hint: "An email address on its own is low signal; review nearby context before treating it as a finding."
+    tags: [identity]
+    tests:
+      ext: .txt
+      match:
+        - "Contact: jdoe@corp.local for access"
+      nomatch:
+        - "Set ADMIN_EMAIL=admin@example.com in .env.example"
+
+  - id: pii.metadata-identity
+    name: "Username/author disclosed in file metadata (EXIF/PDF/Office properties)"
+    severity: low
+    category: pii
+    confidence: 0.45
+    keywords: ["exif:artist", "exif:xpauthor", "exif:copyright", "exif:cameraownername", "pdf:author", "pdf:creator", "creator:", "lastmodifiedby:", "company:", "manager:", "initial-creator:"]
+    group: val
+    min_len: 2
+    max_len: 200
+    regex: |-
+      (?i)^(?:EXIF:(?:Artist|XPAuthor|Copyright|CameraOwnerName)|PDF:(?:Author|Creator)|creator|lastModifiedBy|Company|Manager|initial-creator)\s*:[ \t]*(?P<val>\S.{0,198})$
+    stopwords: [unknown, "n/a", none, administrator, user, microsoft, "microsoft office", "microsoft corporation"]
+    hint: "A real username/author name embedded in a photo's EXIF data or a document's properties can identify an employee or confirm a naming convention. Strip metadata before sharing files externally (exiftool -all=, or Office's 'Inspect Document')."
+    tags: [identity, metadata]
+    tests:
+      ext: .txt
+      match:
+        - "EXIF:Artist: John A. Smith"
+        - "creator: jsmith"
+        - "PDF:Author: Jane Doe"
+      nomatch:
+        - "creator: Microsoft Office"

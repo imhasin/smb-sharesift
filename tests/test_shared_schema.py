@@ -89,7 +89,7 @@ def test_json_and_report_together_with_no_findings(tmp_path):
 
 
 def test_shared_finding_falls_back_to_snippet_when_no_discrete_secret():
-    from sharesift.engine import Finding
+    from sharesift_core.engine import Finding
 
     f = Finding(
         host="fs01", share="Data", path="notes\\readme.txt", unc="\\\\fs01\\Data\\notes\\readme.txt",

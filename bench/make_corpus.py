@@ -162,7 +162,7 @@ class Gen:
         """A checksum-valid BIP-39 mnemonic (words from the real 2048-word list)."""
         import hashlib
 
-        words = open(os.path.join(HERE, "..", "src", "sharesift", "data", "bip39_english.txt")).read().split()
+        words = open(os.path.join(HERE, "..", "sharesift-core", "src", "sharesift_core", "data", "bip39_english.txt")).read().split()
         ent_bits = n * 11 * 32 // 33
         ent = bytes(self.r.randrange(256) for _ in range(ent_bits // 8))
         bits = bin(int.from_bytes(ent, "big"))[2:].zfill(ent_bits)

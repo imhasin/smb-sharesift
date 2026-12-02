@@ -37,12 +37,15 @@ scan_policy:
   legacy_doc_exts: [".doc", ".dot", ".xls", ".xlt", ".ppt", ".pps", ".msg", ".pub", ".vsd", ".mpp"]
   pdf_exts: [".pdf"]
   archive_exts: [".zip", ".7z.zip", ".nupkg.zip"]
+  # images: not text, but EXIF/XMP metadata is extracted (see extract.image_metadata_text)
+  image_exts: [".jpg", ".jpeg", ".png", ".tif", ".tiff", ".heic", ".heif", ".avif", ".webp"]
   # only scanned with --scan-binaries (printable strings)
   binary_exts: [".exe", ".dll", ".msi", ".bin", ".dat", ".db", ".sdf", ".mdf", ".bak.bin", ".pst", ".ost", ".dmp", ".hve"]
   # size limits (bytes) used unless --max-size overrides; text is read from the head
   default_max_size: 4194304
   doc_max_size: 20971520
   archive_max_size: 20971520
+  image_max_size: 15728576
   # files at/under this size with an unknown extension are sniffed
   sniff_max_size: 1048576
 

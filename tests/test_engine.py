@@ -1,7 +1,7 @@
 import pytest
 
-from sharesift.engine import Engine, EngineOptions, FileCtx
-from sharesift.rules import load_ruleset
+from sharesift_core.engine import Engine, EngineOptions, FileCtx
+from sharesift_core.rules import load_ruleset
 
 
 @pytest.fixture(scope="module")
@@ -57,7 +57,7 @@ def test_gpp_cpassword_decrypts(eng):
 
 def test_github_token_checksum_valid_vs_fake(eng):
     import zlib
-    from sharesift.validators import _b62
+    from sharesift_core.validators import _b62
 
     body = "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5"
     good = "ghp_" + body + _b62(zlib.crc32(body.encode()) & 0xFFFFFFFF, 6)

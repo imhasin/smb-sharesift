@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from typing import List, Tuple
 
-from .engine import Engine, EngineOptions, FileCtx
-from .rules import RuleSet
+from sharesift_core.engine import Engine, EngineOptions, FileCtx
+from sharesift_core.rules import RuleSet
 
 
 def run_selftests(rules: RuleSet, verbose: bool = False) -> Tuple[int, List[str]]:

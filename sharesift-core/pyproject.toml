@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68", "setuptools-scm>=8"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sharesift-core"
+dynamic = ["version"]
+description = "Secret/sensitive-data detection engine shared by sharesift (SMB) and fs-sharesift (filesystem)."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+dependencies = [
+    "PyYAML>=6.0.1,<7",
+    "regex>=2023.0",
+    "cryptography>=48.0.1",  # older releases have published CVEs
+]
+
+[project.optional-dependencies]
+pdf = ["pypdf>=6.21.4,<8"]  # pypdf < 6.21.4 has many parser DoS CVEs; PDFs from the wild are untrusted
+image = ["Pillow>=10.3.0"]  # older releases have published CVEs in image decoders
+dev = ["pytest>=8.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+sharesift_core = ["data/*.yml", "data/*.txt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.setuptools_scm]
+version_file = "src/sharesift_core/_version.py"
+fallback_version = "0.0.0+unknown"

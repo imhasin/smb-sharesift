@@ -158,7 +158,7 @@ class RuleSet:
 
 
 def _data_text(name: str) -> str:
-    return resources.files("sharesift").joinpath("data", name).read_text(encoding="utf-8")
+    return resources.files("sharesift_core").joinpath("data", name).read_text(encoding="utf-8")
 
 
 def _expand(pattern: str, macros: Dict[str, str]) -> str:
