@@ -68,7 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--max-auth-fail", type=int, default=2, help="abort after this many rejected logons (account-lockout guard) [2]")
 
     s = p.add_argument_group("scope")
-    s.add_argument("--mode", choices=["quick", "normal", "deep"], default="normal", help="quick: names + high-value files only [noise: light]; normal: all text/config/script/Office/PDF/zip [noise: moderate]; deep: also unknown file types, binary strings, free-floating entropy [noise: heavy - many more file opens/reads] [normal]")
+    s.add_argument("--mode", choices=["quick", "normal", "deep"], default="deep", help="deep (default): normal plus sniffing of unknown-extension files and free-floating entropy; normal: all text/config/script/Office/PDF/zip, drops the unknown-extension sniffing and entropy rule; quick: names + high-value files only, drops content analysis of everything else [deep]")
     s.add_argument("--share", action="append", default=[], metavar="GLOB", help="only walk shares matching this glob (repeatable)")
     s.add_argument("--exclude-share", action="append", default=[], metavar="GLOB", help="skip shares matching this glob")
     s.add_argument("--include-admin-shares", action="store_true", help="also walk C$/ADMIN$-style shares (always reported when readable)")
@@ -84,9 +84,10 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--categories", metavar="LIST", help="only these rule categories (credential,token,cloud,key,hash,vault,pii,...)")
     r.add_argument("--no-pii", action="store_true", help="skip PII / payment-card rules")
     r.add_argument("--no-vendor-rules", action="store_true", help="skip the imported gitleaks provider-token rules")
-    r.add_argument("--deep-entropy", action="store_true", help="also flag high-entropy strings with no keyword context (noisy; implies optional rule)")
-    r.add_argument("--scan-binaries", action="store_true", help="extract and scan printable strings from exe/dll/dmp/db files [noise: heavy - many extra file reads]")
-    r.add_argument("--min-severity", choices=SEV_ORDER[::-1], default="low", help="lowest severity to report [low]")
+    r.add_argument("--deep-entropy", action="store_true", help="also flag high-entropy strings with no keyword context (already on in --mode deep; this enables it in other modes)")
+    r.add_argument("--no-deep-entropy", action="store_true", help="turn off the free-floating entropy rule that --mode deep enables")
+    r.add_argument("--scan-binaries", action="store_true", help="extract and scan printable strings from exe/dll/dmp/db files; off by default because it reads whole binaries over the wire (heavy transfer)")
+    r.add_argument("--min-severity", choices=SEV_ORDER[::-1], default="info", help="lowest severity to report; the default reports everything [info]")
     r.add_argument("--min-confidence", type=float, default=0.0, metavar="0-1", help="drop findings below this confidence [0]")
 
     o = p.add_argument_group("output")
@@ -165,7 +166,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         only_categories=[c.strip() for c in args.categories.split(",")] if args.categories else None,
         builtin_vendor=not args.no_vendor_rules,
         builtin_pii=not args.no_pii,
-        enable=list(args.enable_rule) + (["entropy.free-floating"] if (args.deep_entropy or args.mode == "deep") else []),
+        enable=list(args.enable_rule) + (["entropy.free-floating"] if ((args.deep_entropy or args.mode == "deep") and not args.no_deep_entropy) else []),
     )
     try:
         rules = load_ruleset(**load_kwargs)

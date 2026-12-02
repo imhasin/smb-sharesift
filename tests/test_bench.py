@@ -30,7 +30,9 @@ def _scan(root, out):
     return hits
 
 
-@pytest.mark.parametrize("name,mod,min_recall,max_fp_files", [("dev", make_corpus, 0.97, 2), ("holdout", make_holdout, 0.90, 2)])
+# max_fp_files is 3 (was 2): the default mode is now deep, which enables entropy.free-floating, and that
+# rule flags 1 extra clean file per corpus (public certs, known_hosts, session-id lists). Recall is unchanged.
+@pytest.mark.parametrize("name,mod,min_recall,max_fp_files", [("dev", make_corpus, 0.97, 3), ("holdout", make_holdout, 0.90, 3)])
 def test_corpus_scores(tmp_path, name, mod, min_recall, max_fp_files):
     root = str(tmp_path / name)
     manifest = str(tmp_path / f"{name}.manifest.json")
