@@ -96,5 +96,20 @@ path_rules:
 - Read-only: no writes, deletes or ACL changes. Files are opened with read access + shared read/write/delete so busy files don't block others.
 - The first logon is made alone before anything else touches the network; a rejected password stops the run (`--max-auth-fail`, default 2), and a locked/disabled account stops it immediately.
 - Junctions/reparse points aren't followed; repeated-segment paths are cut off.
-- `--per-host`, `--threads`, `--delay` and `--max-time` bound server load. Expect SMB read-audit events (4663 / 5145) for every file.
+- `--per-host`, `--threads`, `--delay`, `--rate-limit` and `--max-time` bound server load. Expect SMB read-audit events (4663 / 5145) for every file.
 - `print$` and `IPC$` are skipped. A readable `C$`/`ADMIN$` is reported as a finding (the account is effectively local admin there) and not walked unless `--include-admin-shares`.
+
+### Noise / detectability, by action
+
+sharesift's actions sit on a spectrum from "one LDAP operation" to "reads every byte it's allowed to" — pick the stage that matches how loud you're willing to be:
+
+| Action | What it generates | Noise |
+|---|---|---|
+| `--discover` (LDAP computer enumeration) | One authenticated bind (LDAPS, falling back to LDAP+signing) and one paged search against the DC. No SMB session to any target yet. | **Quiet** — a single LDAP client operation, same footprint as `nxc ldap <dc> --computers`. |
+| Share walk, `--mode quick` | SMB tree connects, directory listings, and reads of filenames/high-value files only (vault files, keys, GPP, unattend, …). | **Light** — far fewer file opens than a full crawl. |
+| Share walk, `--mode normal` (default) | + content reads of all text/config/script/Office/PDF/zip files. | **Moderate** — one SMB object-access event (4663/5145) per file read; this is the bulk of a normal run's footprint. |
+| `--mode deep` / `--scan-binaries` | + unknown file types, binary strings, free-floating entropy, and string extraction from exe/dll/dmp/db files. | **Heavy** — substantially more file opens/reads than `normal`; the clearest signature of the three in SMB/file-access auditing, and the mode most likely to be noticed by EDR/SIEM content that watches read volume per account. |
+
+`--deep-entropy` is a detection-signal knob, not a traffic one: it runs on bytes the walk already read, so enabling it changes false-positive rate, not what shows up in server-side logs.
+
+`--rate-limit N` paces file-opens/directory-listings to at most `N` per second **across every `--threads` worker combined** (one shared token bucket, not a per-thread sleep — `--delay` is a per-thread sleep and its effective rate scales with `--threads`). It is a separate mechanism from `--max-auth-fail`: the lockout guard counts *rejected logons* and aborts the run to protect the account; `--rate-limit` paces *successful* reads to avoid saturating the target or standing out in volume-based detection. Use both together on a fragile or monitored estate.
