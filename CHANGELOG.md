@@ -10,6 +10,33 @@ versions are git-derived (`setuptools-scm`), so every commit on `main` is its ow
 ## [Unreleased]
 
 ### Added
+- **`--json`**: writes `findings.schema.json`, one JSON document in a shared cross-tool finding
+  schema (`schema_version` "1.0" — the same shape emitted by several of imhasin's pentest tools:
+  `tool`, `tool_version`, `target`, `generated_at`, `findings[]` with `target`/`finding_type`/
+  `severity`/`evidence`/`timestamp`/`description`/`recommendation`/`metadata`). Reuses the existing
+  masking/redaction (`--reveal` affects it exactly like every other output) rather than a parallel
+  code path.
+- **`--report`**: writes `findings-report.md`, a Markdown write-up grouped by severity then by rule
+  (one block per distinct issue with every affected UNC path listed under it, plus the fix
+  recommendation) — meant for a SysReptor import or an Obsidian vault page, as a condensed
+  complement to the existing per-occurrence `report.md`.
+- **`--rate-limit N`**: a token bucket *shared across every `--threads` worker* capping file-opens/
+  directory-listings to `N`/second (0 = unlimited, unchanged default). Independent of
+  `--max-auth-fail` — that guard counts rejected logons to avoid account lockout; `--rate-limit`
+  paces successful I/O to avoid saturating the target, and the two compose. Unlike `--delay` (a
+  per-thread sleep whose effective rate scales with `--threads`), raising `--threads` with
+  `--rate-limit` set does not raise the real throughput.
+- **`--creds-file FILE`**: read the SMB/AD account from the `smb:` section of a minimal shared YAML
+  credentials file (the same format other imhasin pentest tools read their own top-level section
+  from). `-u`/`-p`/`-H`/`-k`/`--aes-key`/`SHARESIFT_PASSWORD` still work and take precedence over the
+  file field-by-field. The file is treated as a secret: sharesift warns (without refusing to run) if
+  it is group/world-readable, and never echoes its contents.
+- **Noise/visibility labelling**: `--help`, the manual and `docs/detection.md` now call out which
+  actions are quiet (`--discover`, one LDAP bind+search), light/moderate/heavy (`--mode
+  quick`/`normal`/`deep`), and heavy (`--scan-binaries`), so the detectability trade-off is explicit
+  rather than implied.
+- **Roadmap**: a documented design sketch for NFS share enumeration as the next protocol (README,
+  `docs/methodology.md`) — not implemented in this release; see there for why.
 - **Documentation site** (MkDocs + Material) auto-deployed to GitHub Pages via GitHub Actions
   (`.github/workflows/deploy.yml`): Manual (full flag reference with worked examples), Recipes
   (task-grouped one-liners), Detection (the three-stage pipeline), Methodology (engagement flow)
@@ -23,7 +50,8 @@ versions are git-derived (`setuptools-scm`), so every commit on `main` is its ow
   the docs site; the README links out to keep it skimmable.
 
 ### Notes
-- No tool behaviour changed in this release; code edits are limited to documentation and comments.
+- All of the above is additive: every existing flag, output file and default behaviour (including
+  the `--max-auth-fail` lockout guard) is unchanged.
 
 ## Detection quality (benchmarked)
 

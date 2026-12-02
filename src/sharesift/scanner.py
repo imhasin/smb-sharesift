@@ -16,6 +16,10 @@ Concurrency model
   the hosts are touched: a wrong password therefore costs one failed logon,
   not one per host (account-lockout safety). Further logon failures abort the
   run after ``--max-auth-fail``.
+* ``--rate-limit`` (``_RateLimiter`` below) caps file-opens/dir-listings per
+  second across *all* threads combined, independent of ``--max-auth-fail``
+  (which only counts rejected logons) and of ``--delay`` (a per-thread sleep
+  that multiplies with ``--threads`` instead of bounding the aggregate rate).
 """
 
 from __future__ import annotations
@@ -46,6 +50,44 @@ class _Stopped(BackendError):
     """The scan is aborting; no new logons."""
 
 
+class _RateLimiter:
+    """Token bucket shared by every worker thread: caps SMB file-opens / directory
+    listings per second so one account doesn't overwhelm a file server.
+
+    This is deliberately one shared object, not a per-thread sleep: a per-worker
+    delay (``--delay``) multiplies with ``--threads`` (16 threads each sleeping
+    0.1s between ops is ~160 ops/s, not 10), while every thread drawing from this
+    single bucket keeps the aggregate rate at ``per_second`` regardless of
+    ``--threads``. It is independent of ``--max-auth-fail``: that guard counts
+    *rejected logons* to avoid account lockout; this one paces *successful* I/O
+    to avoid saturating the target.
+    """
+
+    def __init__(self, per_second: float):
+        self.rate = max(per_second, 0.0)
+        self._tokens = 0.0  # start empty: the rate is enforced from the very first call, no initial burst
+        self._last = time.monotonic()
+        self._lock = threading.Lock()
+
+    def acquire(self, stop: Optional[threading.Event] = None) -> None:
+        if self.rate <= 0:
+            return
+        while True:
+            with self._lock:
+                now = time.monotonic()
+                self._tokens = min(self.rate, self._tokens + (now - self._last) * self.rate)
+                self._last = now
+                if self._tokens >= 1:
+                    self._tokens -= 1
+                    return
+                wait = (1 - self._tokens) / self.rate
+            # wait outside the lock so other threads can refill/take tokens meanwhile
+            if stop is not None and stop.wait(min(wait, 0.5)):
+                return  # scan is aborting; don't block shutdown on the limiter
+            elif stop is None:
+                time.sleep(min(wait, 0.5))
+
+
 @dataclass
 class ScanOptions:
     threads: int = 16
@@ -60,6 +102,7 @@ class ScanOptions:
     min_confidence: float = 0.0
     max_time: int = 0
     delay: float = 0.0
+    rate_limit: float = 0.0  # max file-opens/dir-listings per second, shared across all threads; 0 = unlimited
     max_auth_fail: int = 2
     timeout: int = 15
     port_check: bool = True
@@ -106,6 +149,7 @@ class Scanner:
         self.files_scanned_by_share: Dict[tuple, int] = {}
         self.engine_spec = engine_spec
         self._pool = None
+        self._limiter = _RateLimiter(opts.rate_limit) if opts.rate_limit > 0 else None
 
     # ------------------------------------------------------------------ queue
     def _push(self, prio: int, kind: str, payload) -> None:
@@ -187,6 +231,10 @@ class Scanner:
     def _call(self, host: str, method: str, *args):
         last: Optional[Exception] = None
         for attempt in (0, 1):
+            if self._limiter is not None:
+                self._limiter.acquire(self.stop)
+                if self.stop.is_set():
+                    raise _Stopped()
             be = self._backend(host)
             try:
                 r = getattr(be, method)(*args)

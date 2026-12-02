@@ -51,6 +51,7 @@ sharesift -t fs01 -u jdoe -d corp.local -p 'Summer2024!'       # password
 sharesift -t fs01 -u jdoe -d corp.local                        # prompt / SHARESIFT_PASSWORD
 sharesift -t fs01 -u svc -d corp.local -H 8846f7eaee8fb117ad06bdd830b7586c   # pass-the-hash
 sharesift -t fs01 -u jdoe -d corp.local -k                     # Kerberos (KRB5CCNAME)
+sharesift -t fs01 --creds-file creds.yml                       # account from a shared creds file
 ```
 
 | Flag | Default | Effect |
@@ -61,7 +62,36 @@ sharesift -t fs01 -u jdoe -d corp.local -k                     # Kerberos (KRB5C
 | `-H, --hash [LM:]NT` | — | Authenticate with an NT hash instead of a password. |
 | `-k, --kerberos` | off | Kerberos auth (uses `KRB5CCNAME` ccache, or the password/hash/`--aes-key`). |
 | `--aes-key HEX` | — | Kerberos AES key. |
+| `--creds-file FILE` | — | Read the account from the `smb:` section of a shared YAML creds file (below). `-u`/`-p`/`-H`/`-k`/`--aes-key` still work and win over the file wherever both supply the same field. |
 | `--max-auth-fail N` | 2 | Abort after this many rejected logons (account-lockout guard). |
+
+### `--creds-file`: shared credentials file
+
+A minimal YAML format shared across imhasin's pentest tools: each tool reads its own top-level key, so one file can carry credentials for several tools without conflict.
+
+```yaml
+# creds.yml - shared credential file format (imhasin pentest tools)
+smb:
+  username: alice
+  domain: corp.local
+  password: Summer2024!     # or:
+  hash: 8846f7eaee8fb117ad06bdd830b7586c   # NT, or LM:NT
+  kerberos: true
+  aes_key: ""
+# other tools (e.g. snmp-pentest) may add their own top-level key, e.g. "snmp:",
+# read from the same file without conflict.
+```
+
+sharesift reads only the `smb:` mapping; unknown keys under it are a hard error (catches typos rather than silently ignoring a misspelled field), and an unrelated top-level section (another tool's) is ignored. Precedence when both a CLI flag and the file supply the same field: **the CLI flag wins** (`-u`/`-H`/`-k`/`--aes-key` over the file; `-p`/`SHARESIFT_PASSWORD`/the file's `password`, checked in that order).
+
+!!! warning "Treat the creds file as a secret"
+    It typically holds a plaintext password or an NT hash. `chmod 600 creds.yml` it; sharesift **warns on stderr** (but still runs) if the file is group- or world-readable. Never commit it, and keep it out of the output directory you hand to anyone else.
+
+```bash
+chmod 600 creds.yml
+sharesift -t fs01.corp.local --creds-file creds.yml
+sharesift -t fs01.corp.local --creds-file creds.yml -u otheruser   # -u overrides the file's username
+```
 
 ## Scope
 
@@ -73,12 +103,15 @@ sharesift -t fs01 -u jdoe -d corp.local --max-size 1M --max-depth 12 --exclude-d
 
 | Flag | Default | Effect |
 |---|---|---|
-| `--mode {quick,normal,deep}` | normal | `quick`: names + high-value files only. `normal`: all text/config/script/Office/PDF/zip. `deep`: also unknown file types, binary strings, free-floating entropy. |
+| `--mode {quick,normal,deep}` | normal | `quick`: names + high-value files only **[noise: light]**. `normal`: all text/config/script/Office/PDF/zip **[noise: moderate]**. `deep`: also unknown file types, binary strings, free-floating entropy **[noise: heavy — many more file opens/reads]**. |
 | `--share GLOB` | all | Only walk shares matching this glob (repeatable). |
 | `--exclude-share GLOB` | — | Skip shares matching this glob. |
 | `--include-admin-shares` | off | Also walk `C$`/`ADMIN$`-style shares (a readable admin share is always reported). |
 | `--exclude-dir REGEX` | — | Skip directories whose share-relative path matches. |
 | `--max-depth N` | 30 | Maximum directory depth. |
+
+!!! info "Noise, by action"
+    `--discover` (LDAP) is quiet — one authenticated bind plus a paged search against the DC, no SMB traffic yet. The share walk itself is light in `quick`, moderate in `normal`, and clearly heavier in `deep` / with `--scan-binaries` (many more file opens, which is the dominant source of SMB object-access audit events — see **[Detection → Safety and noise](detection.md#safety-and-noise)** for the full breakdown and what shows up in server-side logging).
 | `--max-size SIZE` | 4M text / 20M docs | Max bytes read per file, e.g. `2M`, `500K`. |
 | `--max-time SEC` | none | Stop after this many seconds and write partial results. |
 
@@ -98,8 +131,8 @@ sharesift -t fs01 -u jdoe -d corp.local --rules corp.yml --categories credential
 | `--categories LIST` | all | Only these categories: `credential,token,cloud,key,hash,vault,pii,…`. |
 | `--no-pii` | off | Skip PII / payment-card rules. |
 | `--no-vendor-rules` | off | Skip the imported gitleaks provider-token rules. |
-| `--deep-entropy` | off | Flag high-entropy strings with no keyword context (noisy). |
-| `--scan-binaries` | off | Extract and scan printable strings from exe/dll/dmp/db files. |
+| `--deep-entropy` | off | Flag high-entropy strings with no keyword context (noisy as in false positives — it runs on bytes already read, so it does not by itself add SMB traffic). |
+| `--scan-binaries` | off | Extract and scan printable strings from exe/dll/dmp/db files **[noise: heavy — many extra file reads/extractions]**. |
 | `--min-severity {info,low,medium,high,critical}` | low | Lowest severity to report. |
 | `--min-confidence 0-1` | 0 | Drop findings below this confidence. |
 
@@ -110,12 +143,15 @@ See **[Detection](detection.md)** for how the pipeline decides what counts as a 
 ```bash
 sharesift -t fs01 -u jdoe -d corp.local -o audit-q4 --format md,csv
 sharesift -t fs01 -u jdoe -d corp.local --reveal          # unmasked secrets in the reports
+sharesift -t fs01 -u jdoe -d corp.local --json --report   # + the shared schema doc and a SysReptor/Obsidian write-up
 ```
 
 | Flag | Default | Effect |
 |---|---|---|
 | `-o, --output DIR` | `./sharesift-<timestamp>` | Output directory. |
 | `--format` | `json,csv,md` | Report formats to write. |
+| `--json` | off | Also write `findings.schema.json`: one JSON document in the shared cross-tool finding schema (`schema_version` 1.0 — the same shape emitted by several of imhasin's pentest tools). |
+| `--report` | off | Also write `findings-report.md`: Markdown grouped by severity then by rule (one write-up per issue, every affected UNC path listed under it) for a SysReptor/Obsidian-style reporting workflow. |
 | `--reveal` | off | Write secrets in clear text (default: partially masked). |
 | `-q, --quiet` | off | No live findings/progress (reports still written). |
 | `--no-color` | off | Disable coloured console output. |
@@ -129,10 +165,12 @@ Everything lands in one folder:
 | `report.json` | Full result: summary, affected shares ranked by severity, reused secrets, share inventory, every finding. |
 | `findings.csv` | One row per finding: severity, score, rule, host, share, path, UNC, line, masked secret, paired user, snippet, notes. |
 | `report.md` | Human-readable report grouped by severity, with an affected-share table, reused-secret list and fix hints. |
+| `findings.schema.json` | *(`--json`)* One JSON document in the shared schema: `schema_version`, `tool`, `tool_version`, `target`, `generated_at`, and `findings[]` with `target`/`finding_type`/`severity`/`evidence`/`timestamp`/`description`/`recommendation`/`metadata`. |
+| `findings-report.md` | *(`--report`)* Findings grouped by severity then by rule, with a target/evidence table per issue and the fix recommendation, meant for pasting into SysReptor or an Obsidian vault. |
 | `shares.csv` | Every share seen: readable?, why not, files scanned, findings. |
 | `hosts.txt` | The targets scanned (or, with `--discover-only`, the discovered host list). |
 
-Secrets are masked (`Su************!!`) everywhere unless you pass `--reveal`; a finding is about *where* the secret lives, and masked reports are safer to pass around. Treat `--reveal` output as sensitive.
+Secrets are masked (`Su************!!`) everywhere unless you pass `--reveal`, **including** `findings.schema.json` and `findings-report.md` — they reuse the same masking as every other output, not a separate code path. A finding is about *where* the secret lives, and masked reports are safer to pass around. Treat `--reveal` output as sensitive.
 
 ## Performance & safety
 
@@ -141,13 +179,14 @@ Secrets are masked (`Su************!!`) everywhere unless you pass `--reveal`; a
 | `--threads N` | 16 | I/O worker threads. |
 | `--procs N` | auto | Detection worker processes; `-1` = auto (CPU count, max 8), `0` = in-process. |
 | `--per-host N` | 8 | Max concurrent sessions per file server. |
-| `--delay SEC` | 0 | Sleep between SMB operations per thread. |
+| `--delay SEC` | 0 | Sleep between SMB operations, *per thread* — the effective rate still scales with `--threads` (16 threads each sleeping 0.1s is ~160 ops/s, not 10). |
+| `--rate-limit N` | 0 (unlimited) | Max file-opens/directory-listings **per second, shared across every thread** — one token bucket, so raising `--threads` does not raise the aggregate rate. Independent of `--max-auth-fail`: that guard counts rejected logons to avoid lockout; this one paces successful reads to avoid saturating the target. |
 | `--timeout SEC` | 15 | SMB connect timeout. |
 | `--port N` | 445 | SMB port. |
 | `--no-port-check` | off | Skip the TCP/445 pre-check. |
 
 !!! tip "Fragile or monitored servers"
-    `--per-host 2 --threads 4 --delay 0.05 --max-time 1800 --mode quick` bounds the load and the runtime. The first logon is always made alone before anything else touches the network, so a wrong credential stops the run instead of spraying a CIDR.
+    `--per-host 2 --threads 4 --rate-limit 5 --max-time 1800 --mode quick` bounds the load and the runtime — prefer `--rate-limit` over `--delay` when you want a true ceiling on requests/second regardless of `--threads`. The first logon is always made alone before anything else touches the network, so a wrong credential stops the run instead of spraying a CIDR.
 
 ## Maintenance
 

@@ -45,12 +45,14 @@ The three scan modes — `quick` (names + high-value files), `normal` (all text/
 | Group | Key flags |
 |---|---|
 | Targets | `-t/--target`, `-T/--targets-file`, `--discover`, `--discover-only`, `--dc-ip`, `--os-filter`, `--local` |
-| Auth | `-u`, `-d`, `-p`, `-H`, `-k/--kerberos`, `--max-auth-fail` |
+| Auth | `-u`, `-d`, `-p`, `-H`, `-k/--kerberos`, `--creds-file`, `--max-auth-fail` |
 | Scope | `--mode {quick,normal,deep}`, `--share`, `--exclude-share`, `--max-depth`, `--max-size`, `--max-time` |
 | Detection | `--rules`, `--disable-rule`, `--categories`, `--no-pii`, `--min-severity`, `--min-confidence`, `--scan-binaries` |
-| Output | `-o/--output`, `--format`, `--reveal`, `-q/--quiet`, `-v` |
-| Perf & safety | `--threads`, `--procs`, `--per-host`, `--delay`, `--timeout`, `--port` |
+| Output | `-o/--output`, `--format`, `--json`, `--report`, `--reveal`, `-q/--quiet`, `-v` |
+| Perf & safety | `--threads`, `--procs`, `--per-host`, `--delay`, `--rate-limit`, `--timeout`, `--port` |
 | Maintenance | `--list-rules`, `--check-rules`, `--version` |
+
+`--creds-file creds.yml` reads an account from a shared YAML credentials file (`smb:` section — the same minimal format other imhasin pentest tools read their own section from) instead of `-u`/`-p`/`-H`; CLI flags still work and win if both are given. `--json` writes a single `findings.schema.json` in a shared cross-tool finding schema and `--report` writes a `findings-report.md` grouped by severity/rule for SysReptor/Obsidian-style write-ups — both alongside the existing `report.json`/`findings.csv`/`report.md`. `--rate-limit N` caps file-opens/directory-listings per second across every `--threads` worker (one shared limiter, not a per-thread sleep); it is independent of `--max-auth-fail`, which only guards against account lockout.
 
 Run `sharesift --help` for the same reference inline, `sharesift --list-rules` to see every loaded rule, and `sharesift --check-rules` to run each rule's built-in self-tests.
 
@@ -66,6 +68,10 @@ A real engagement runs front to back like this:
 6. **Hand it off masked.** Default output masks secrets (`Su************!!`) and is safe to pass to the file-server owners (`--format md,csv`); keep `--reveal` for your own triage box and `jq`/`grep` over `findings.jsonl`.
 
 Which flag in which situation, the detection internals, how to extend the rules, and the safety/noise profile are all on the **[docs site](https://imhasin.github.io/smb-sharesift/)**.
+
+## Roadmap
+
+- **NFS share enumeration.** The walker is built around a small `Backend` interface (`backend.py`: `list_shares`/`list_dir`/`read`), with `SMBBackend` and `LocalBackend` as its only two implementations today — `Credentials`, `ScanOptions` and the detection engine are otherwise protocol-agnostic. Adding NFS cleanly would need: (1) a read-only `NFSBackend` that enumerates exports (mount protocol / `showmount -e`, called with list-form `subprocess` arguments — never `shell=True` with an interpolated target) and lists them the way SMB shares are listed, before anything is mounted or read; (2) a `--protocol {smb,nfs}` flag selecting the backend factory in `cli.py`, the same way `--local` selects `LocalBackend` today; (3) its own noise/safety note, since NFS has effectively no per-request auth and the usual UID-based access control is easy to get wrong from an audit tool. That's a deliberate scope decision, not an oversight: shipping a half-working mount-and-read path was judged riskier than documenting the design and doing it properly in a follow-up.
 
 ## Limitations
 

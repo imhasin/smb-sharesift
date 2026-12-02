@@ -12,9 +12,10 @@ from typing import List, Optional
 
 from . import __version__
 from .backend import Credentials, LocalBackend, SMBBackend
+from .credsfile import CredsFileError, load_creds_file, merge as merge_creds_file
 from .engine import Engine, EngineOptions
 from .progress import SEV_ORDER, UI, Stats, fmt_bytes, fmt_dur
-from .report import Sink, open_private, private_dir, write_reports
+from .report import Sink, open_private, private_dir, shared_schema_doc, sort_findings, write_findings_report, write_reports, write_shared_json
 from .rules import RuleError, load_ruleset
 from .scanner import ScanOptions, Scanner
 from .selftest import run_selftests
@@ -29,6 +30,8 @@ examples:
   sharesift --discover --dc-ip 10.0.0.5 -u jdoe -d corp.local    # DC IP in, every computer of that domain scanned
   sharesift --discover -u jdoe -d corp.local --os-filter Server # domain servers only
   sharesift --local ./mounted-share --reveal          # rescan loot / a mounted share
+  sharesift --creds-file creds.yml -t fs01.corp.local --json --report      # creds file + machine-readable + report-tool output
+  sharesift -t 10.10.0.0/24 -u jdoe -d corp.local --rate-limit 5 --per-host 2   # pace a fragile/monitored estate
   sharesift --check-rules                             # run every rule's built-in tests
 """
 
@@ -42,7 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     g = p.add_argument_group("targets")
     g.add_argument("-t", "--target", action="append", default=[], metavar="HOST|CIDR|RANGE|FILE", help="host, hostname, CIDR (10.0.0.0/24), range (10.0.0.1-50) or a file of those; repeatable / comma-separated")
-    g.add_argument("--discover", action="store_true", help="find every enabled computer account in the domain over LDAP (same credentials) and scan all their shares; combines with -t")
+    g.add_argument("--discover", action="store_true", help="find every enabled computer account in the domain over LDAP (same credentials) and scan all their shares; combines with -t [noise: quiet - one LDAP bind + paged search, no SMB yet]")
     g.add_argument("--discover-only", action="store_true", help="LDAP discovery only: write the host list to <output>/hosts.txt and exit without scanning")
     g.add_argument("--dc", "--dc-ip", dest="dc_ip", default="", metavar="IP|HOST", help="domain controller for --discover (an IP is fine); also the KDC for Kerberos (default: the domain name)")
     g.add_argument("--allow-foreign-hosts", action="store_true", help="discovery: also scan computers whose dNSHostName is outside the domain (default: they are dropped)")
@@ -61,10 +64,11 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("-H", "--hash", metavar="[LM:]NT", help="authenticate with an NT hash instead of a password")
     a.add_argument("-k", "--kerberos", action="store_true", help="Kerberos auth (uses KRB5CCNAME ccache, or the password/hash/--aes-key)")
     a.add_argument("--aes-key", default="", help="Kerberos AES key (hex)")
+    a.add_argument("--creds-file", metavar="FILE", help="read SMB/AD credentials from the 'smb:' section of a shared YAML creds file (see docs/manual.md); -u/-p/-H/-k/--aes-key still work and take precedence over the file")
     a.add_argument("--max-auth-fail", type=int, default=2, help="abort after this many rejected logons (account-lockout guard) [2]")
 
     s = p.add_argument_group("scope")
-    s.add_argument("--mode", choices=["quick", "normal", "deep"], default="normal", help="quick: names + high-value files only; normal: all text/config/script/Office/PDF/zip; deep: also unknown file types, binary strings, free-floating entropy [normal]")
+    s.add_argument("--mode", choices=["quick", "normal", "deep"], default="normal", help="quick: names + high-value files only [noise: light]; normal: all text/config/script/Office/PDF/zip [noise: moderate]; deep: also unknown file types, binary strings, free-floating entropy [noise: heavy - many more file opens/reads] [normal]")
     s.add_argument("--share", action="append", default=[], metavar="GLOB", help="only walk shares matching this glob (repeatable)")
     s.add_argument("--exclude-share", action="append", default=[], metavar="GLOB", help="skip shares matching this glob")
     s.add_argument("--include-admin-shares", action="store_true", help="also walk C$/ADMIN$-style shares (always reported when readable)")
@@ -81,13 +85,15 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--no-pii", action="store_true", help="skip PII / payment-card rules")
     r.add_argument("--no-vendor-rules", action="store_true", help="skip the imported gitleaks provider-token rules")
     r.add_argument("--deep-entropy", action="store_true", help="also flag high-entropy strings with no keyword context (noisy; implies optional rule)")
-    r.add_argument("--scan-binaries", action="store_true", help="extract and scan printable strings from exe/dll/dmp/db files")
+    r.add_argument("--scan-binaries", action="store_true", help="extract and scan printable strings from exe/dll/dmp/db files [noise: heavy - many extra file reads]")
     r.add_argument("--min-severity", choices=SEV_ORDER[::-1], default="low", help="lowest severity to report [low]")
     r.add_argument("--min-confidence", type=float, default=0.0, metavar="0-1", help="drop findings below this confidence [0]")
 
     o = p.add_argument_group("output")
     o.add_argument("-o", "--output", metavar="DIR", help="output directory [./sharesift-<timestamp>]")
     o.add_argument("--format", default="json,csv,md", help="report formats: json,csv,md [all]")
+    o.add_argument("--json", action="store_true", help="also write <output>/findings.schema.json: one JSON document in the shared cross-tool finding schema (schema_version 1.0)")
+    o.add_argument("--report", action="store_true", help="also write <output>/findings-report.md: Markdown findings grouped by severity then by rule, for a SysReptor/Obsidian-style reporting workflow")
     o.add_argument("--reveal", action="store_true", help="write secrets in clear text (default: partially masked)")
     o.add_argument("-q", "--quiet", action="store_true", help="no live findings/progress (reports are still written)")
     o.add_argument("--no-color", action="store_true")
@@ -97,7 +103,8 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--threads", type=int, default=16, help="worker threads [16]")
     t.add_argument("--procs", type=int, default=-1, help="detection worker processes; -1 = auto (CPU count, max 8), 0 = in-process [-1]")
     t.add_argument("--per-host", type=int, default=8, help="max concurrent sessions per file server [8]")
-    t.add_argument("--delay", type=float, default=0.0, metavar="SEC", help="sleep between SMB operations per thread")
+    t.add_argument("--delay", type=float, default=0.0, metavar="SEC", help="sleep between SMB operations per thread (multiplies with --threads)")
+    t.add_argument("--rate-limit", type=float, default=0.0, metavar="N", help="max file-opens/dir-listings per second, shared across all --threads (0 = unlimited) [0]; separate from --max-auth-fail, which only guards logon attempts")
     t.add_argument("--timeout", type=int, default=15, help="SMB connect timeout seconds [15]")
     t.add_argument("--port", type=int, default=445, help="SMB port [445]")
     t.add_argument("--no-port-check", action="store_true", help="skip the TCP/445 pre-check")
@@ -181,6 +188,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"{n} rule checks, {len(fails)} failed")
         return 1 if fails else 0
 
+    # ---- credentials file (merged with -u/-p/-H/-k/--aes-key below; CLI flags win)
+    file_creds = None
+    if args.creds_file:
+        try:
+            file_creds = load_creds_file(args.creds_file, warn=lambda m: print(f"[!] {m}", file=sys.stderr))
+        except CredsFileError as e:
+            print(f"--creds-file: {e}", file=sys.stderr)
+            return 2
+
     # ---- targets & credentials
     creds: Optional[Credentials] = None
     if args.local:
@@ -194,21 +210,27 @@ def main(argv: Optional[List[str]] = None) -> int:
         if not hosts and not want_discovery:
             print("no targets: give -t/--target, -T/--targets-file, --discover or --local DIR (see --help)", file=sys.stderr)
             return 2
-        if not args.username:
-            print("-u/--username is required for SMB scans", file=sys.stderr)
+        merged = merge_creds_file(
+            file_creds, username=args.username or "", domain=args.domain or "",
+            hash_=args.hash or "", kerberos=args.kerberos, aes_key=args.aes_key or "",
+        )
+        if not merged["username"]:
+            print("-u/--username is required for SMB scans (or set it in --creds-file)", file=sys.stderr)
             return 2
-        user, domain = _split_user(args.username, args.domain)
+        user, domain = _split_user(merged["username"], merged["domain"])
         pw = args.password if args.password is not None else os.environ.get("SHARESIFT_PASSWORD")
+        if pw is None and file_creds is not None and file_creds.password is not None:
+            pw = file_creds.password
         lm, nt = "", ""
-        if args.hash:
-            lm, _, nt = args.hash.rpartition(":")
+        if merged["hash"]:
+            lm, _, nt = merged["hash"].rpartition(":")
             lm = lm or "aad3b435b51404eeaad3b435b51404ee"
-        elif pw is None and not args.kerberos:
+        elif pw is None and not merged["kerberos"]:
             if not sys.stdin.isatty():
-                print("no password supplied (-p, -H, -k or SHARESIFT_PASSWORD)", file=sys.stderr)
+                print("no password supplied (-p, -H, -k, SHARESIFT_PASSWORD or --creds-file)", file=sys.stderr)
                 return 2
             pw = getpass.getpass(f"Password for {domain + chr(92) if domain else ''}{user}: ")
-        creds = Credentials(user, domain, pw or "", lm, nt, args.kerberos, args.aes_key, args.dc_ip)
+        creds = Credentials(user, domain, pw or "", lm, nt, merged["kerberos"], merged["aes_key"], args.dc_ip)
         if want_discovery:
             found = _run_discovery(args, creds)
             if found is None:
@@ -240,8 +262,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     opts = ScanOptions(
         threads=args.threads, per_host=args.per_host, max_depth=args.max_depth, include_admin_shares=args.include_admin_shares,
         shares=args.share, exclude_shares=args.exclude_share, exclude_dirs=args.exclude_dir, min_severity=args.min_severity,
-        min_confidence=args.min_confidence, max_time=args.max_time, delay=args.delay, max_auth_fail=args.max_auth_fail,
-        timeout=args.timeout, port_check=not args.no_port_check, port=args.port, procs=procs,
+        min_confidence=args.min_confidence, max_time=args.max_time, delay=args.delay, rate_limit=args.rate_limit,
+        max_auth_fail=args.max_auth_fail, timeout=args.timeout, port_check=not args.no_port_check, port=args.port, procs=procs,
     )
     if args.local:
         factory = lambda host: LocalBackend(args.local)  # noqa: E731
@@ -276,6 +298,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         "aborted": scanner.abort_reason,
     }
     paths = write_reports(outdir, sink.findings, scanner.shares, meta, fmts)
+    if args.json or args.report:
+        generated_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(finished))
+        schema_target = args.local or (creds.domain if (creds and creds.domain) else (hosts[0] if hosts else (args.dc_ip or "unknown")))
+        fs_sorted = sort_findings(sink.findings)
+        if args.json:
+            paths["schema-json"] = write_shared_json(outdir, shared_schema_doc(fs_sorted, schema_target, generated_at))
+        if args.report:
+            paths["findings-report"] = write_findings_report(outdir, fs_sorted, schema_target, generated_at)
     cnt = Counter(f.severity for f in sink.findings)
     print(file=sys.stderr)
     if scanner.abort_reason:

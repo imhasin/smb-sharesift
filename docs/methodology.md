@@ -25,10 +25,12 @@ Discovery is scoped to the domain you name (`-d corp.local`), and a planted `dNS
 On a fragile or monitored file server, bound the load and runtime:
 
 ```bash
-sharesift -t fs01 -u jdoe -d corp.local --mode quick --per-host 2 --threads 4 --delay 0.05 --max-time 1800
+sharesift -t fs01 -u jdoe -d corp.local --mode quick --per-host 2 --threads 4 --rate-limit 5 --max-time 1800
 ```
 
-Expect SMB read-audit events (4663 / 5145) for every file read — this is loud by nature. The first logon is always made alone, so a wrong credential stops the run after `--max-auth-fail` (default 2) instead of locking accounts across a CIDR.
+Expect SMB read-audit events (4663 / 5145) for every file read — this is loud by nature. `--rate-limit N` caps file-opens/dir-listings at `N`/second *across all `--threads` combined* (a shared limiter, so turning `--threads` up doesn't turn the real rate up too — `--delay`, the older per-thread sleep, does scale with `--threads`). `--discover` (LDAP) stays quiet regardless — see **[Detection → Noise, by action](detection.md#noise-detectability-by-action)** for the full breakdown of what each mode/flag generates.
+
+The first logon is always made alone, so a wrong credential stops the run after `--max-auth-fail` (default 2) instead of locking accounts across a CIDR. This is a *different* guard from `--rate-limit`: one counts rejected logons to protect the account, the other paces successful reads to protect the server — use both on a sensitive target.
 
 ## 4. Triage by severity, then by reuse
 
@@ -64,3 +66,16 @@ Keep `--reveal` for your own triage box, then `jq`/`grep` over `findings.jsonl`:
 ```bash
 jq -r 'select(.severity=="critical") | [.host,.share,.unc,.rule_id] | @tsv' run/findings.jsonl
 ```
+
+Feeding the result into something else:
+
+```bash
+sharesift -t fs01 -u jdoe -d corp.local --json      # findings.schema.json: one JSON doc, shared schema, cross-tool
+sharesift -t fs01 -u jdoe -d corp.local --report    # findings-report.md: grouped write-up for SysReptor/Obsidian
+```
+
+`--json` matches the same `schema_version`/finding shape used by other imhasin pentest tools (so results from an SMB scan and, say, an SNMP sweep can be merged without a custom adapter); `--report` is the condensed, per-issue version of `report.md` meant for pasting straight into a reporting tool or a vault page rather than read top to bottom. Both honour masking exactly like every other output — `--reveal` affects them the same way it affects `report.md`.
+
+## 7. Beyond SMB
+
+The share walk, credential model and reporting are built around a small `Backend` interface (`SMBBackend` today, `LocalBackend` for already-collected loot). NFS export enumeration is the natural next protocol and is sketched, not shipped, in this release — see the **Roadmap** section of the README for the design and why it's deferred rather than half-built.
