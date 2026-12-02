@@ -10,6 +10,15 @@ git tags; `setuptools-scm` derives the package version from them.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-02
+
+### Changed
+- scansecret-core pinned to 0.4.0 (commit `1f6ab28`). Against a local SMB share holding 115 credential
+  artifacts taken from public penetration-test write-ups, value-level hits went from
+  66 to 113. Includes walking `AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine`
+  (PowerShell history) and `AppData\Local\Microsoft\{Credentials,Protect,Vault}`, which were
+  pruned before, and masking recovered plaintext in finding notes unless `--reveal`.
+
 ## [0.2.0] - 2026-12-02
 
 ### Changed
