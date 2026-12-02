@@ -10,18 +10,18 @@ readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.9"
 dependencies = [
-    "impacket>=0.12.0,<0.15",
     # The detection engine (rule loading, format sniffing/extraction, scoring,
-    # validators) lives in sharesift-core, a separate package in the
-    # sharesift-core/ subdirectory of this same repo - see its README. It is
-    # also consumed, independently, by fs-sharesift and snmp-pentest-tool, so
-    # changes to detection logic belong there, not duplicated here.
-    "sharesift-core @ git+https://github.com/imhasin/smb-sharesift.git#subdirectory=sharesift-core",
+    # validators) and the SMB/filesystem/SNMP walker adapters live in
+    # scansecret-core, its own standalone repo - see imhasin/scansecret-core's
+    # README. It is also consumed, independently, by scansecret (filesystem)
+    # and snmp-pentest-tool (SNMP), so changes to detection logic, or to the
+    # SMB walk algorithm itself, belong there, not duplicated here. The
+    # `smb` extra pulls in impacket, which this tool's own SMB connection
+    # handling (auth, credentials file, host discovery) still needs directly.
+    "scansecret-core[smb,pdf,image] @ git+https://github.com/imhasin/scansecret-core.git@v0.1.0",
 ]
 
 [project.optional-dependencies]
-pdf = ["pypdf>=6.21.4,<8"]  # pypdf < 6.21.4 has many parser DoS CVEs; PDFs on shares are untrusted
-image = ["Pillow>=10.3.0"]  # EXIF/XMP metadata extraction for images found on shares
 dev = ["pytest>=8.0"]
 
 [project.scripts]

@@ -1,4 +1,4 @@
-from sharesift_core.rules import load_ruleset
+from scansecret_core.detectors.rules import load_ruleset
 from sharesift.selftest import run_selftests
 
 

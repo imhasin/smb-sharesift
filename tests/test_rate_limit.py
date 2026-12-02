@@ -7,11 +7,11 @@ import time
 
 import pytest
 
-from sharesift.backend import Backend, Entry, ShareInfo
-from sharesift_core.engine import Engine, EngineOptions
+from scansecret_core.adapters.smb import Backend, Entry, ShareInfo
+from scansecret_core.detectors.engine import Engine, EngineOptions
 from sharesift.progress import UI, Stats
 from sharesift.report import Sink
-from sharesift_core.rules import load_ruleset
+from scansecret_core.detectors.rules import load_ruleset
 from sharesift.scanner import ScanOptions, Scanner, _RateLimiter
 
 
@@ -135,7 +135,7 @@ def test_scanner_wires_rate_limit_into_the_file_walk(tmp_path):
 def test_rate_limit_does_not_disable_the_auth_lockout_guard(tmp_path):
     """--rate-limit and --max-auth-fail are independent mechanisms: throttling reads
     must not weaken or bypass the existing rejected-logon guard."""
-    from sharesift.backend import AuthError
+    from scansecret_core.adapters.smb import AuthError
 
     def factory(host):
         raise AuthError(f"{host}: STATUS_LOGON_FAILURE")

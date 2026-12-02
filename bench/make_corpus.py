@@ -161,8 +161,12 @@ class Gen:
     def bip39(self, n=12):
         """A checksum-valid BIP-39 mnemonic (words from the real 2048-word list)."""
         import hashlib
+        from importlib import resources
 
-        words = open(os.path.join(HERE, "..", "sharesift-core", "src", "sharesift_core", "data", "bip39_english.txt")).read().split()
+        # scansecret-core is now its own separate repo/package (not a subdirectory of
+        # this one), so its data file is reached through the installed package,
+        # not a relative sibling-directory path.
+        words = resources.files("scansecret_core").joinpath("data", "bip39_english.txt").read_text().split()
         ent_bits = n * 11 * 32 // 33
         ent = bytes(self.r.randrange(256) for _ in range(ent_bits // 8))
         bits = bin(int.from_bytes(ent, "big"))[2:].zfill(ent_bits)
