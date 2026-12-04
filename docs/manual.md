@@ -24,7 +24,7 @@ Targets accept a hostname/IP, a CIDR (`10.0.0.0/24`), a range (`10.0.0.1-50`), a
 
 ```bash
 sharesift -t fs01.corp.local -u jdoe -d corp.local            # one host
-sharesift -t 10.10.0.0/24    -u jdoe -d corp.local            # a CIDR
+sharesift -t 10.0.0.0/24    -u jdoe -d corp.local            # a CIDR
 sharesift -t 10.0.0.1-50     -u jdoe -d corp.local            # a range
 sharesift -T servers.txt     -u jdoe -d corp.local            # a file of targets
 sharesift --discover         -u jdoe -d corp.local --dc-ip 10.0.0.5
@@ -52,9 +52,9 @@ sharesift --local /mnt/share                                   # a local dir, no
 ## Authentication
 
 ```bash
-sharesift -t fs01 -u jdoe -d corp.local -p 'Summer2024!'       # password
+sharesift -t fs01 -u jdoe -d corp.local -p 'Passw0rd!'       # password
 sharesift -t fs01 -u jdoe -d corp.local                        # prompt / SHARESIFT_PASSWORD
-sharesift -t fs01 -u svc -d corp.local -H 8846f7eaee8fb117ad06bdd830b7586c   # pass-the-hash
+sharesift -t fs01 -u svc -d corp.local -H 0123456789abcdef0123456789abcdef   # pass-the-hash
 sharesift -t fs01 -u jdoe -d corp.local -k                     # Kerberos (KRB5CCNAME)
 sharesift -t fs01 --creds-file creds.yml                       # account from a shared creds file
 ```
@@ -79,8 +79,8 @@ A minimal YAML format shared across imhasin's pentest tools: each tool reads its
 smb:
   username: alice
   domain: corp.local
-  password: Summer2024!     # or:
-  hash: 8846f7eaee8fb117ad06bdd830b7586c   # NT, or LM:NT
+  password: Passw0rd!     # or:
+  hash: 0123456789abcdef0123456789abcdef   # NT, or LM:NT
   kerberos: true
   aes_key: ""
 # other tools (e.g. snmp-pentest) may add their own top-level key, e.g. "snmp:",
@@ -170,12 +170,16 @@ Everything lands in one folder:
 |---|---|
 | `findings.jsonl` | One JSON object per finding, appended live (survives a crash / Ctrl-C). |
 | `report.json` | Full result: summary, affected shares ranked by severity, reused secrets, share inventory, every finding. |
-| `findings.csv` | One row per finding: severity, score, rule, host, share, path, UNC, line, masked secret, paired user, snippet, notes. |
+| `findings.csv` | One row per finding. Columns: `severity`, `score`, `confidence`, `rule_id`, `rule_name`, `category`, `host`, `share`, `path`, `unc`, `member` (file inside an archive), `line`, `secret`, `secret_len`, `paired_user`, `snippet`, `source`, `count`, `also` (other rules that matched, `;`-joined), `notes`, `hint`, `size`, `mtime` (UTC), `id`. |
 | `report.md` | Human-readable report grouped by severity, with an affected-share table, reused-secret list and fix hints. |
 | `findings.schema.json` | *(`--json`)* One JSON document in the shared schema: `schema_version`, `tool`, `tool_version`, `target`, `generated_at`, and `findings[]` with `target`/`finding_type`/`severity`/`evidence`/`timestamp`/`description`/`recommendation`/`metadata`. |
 | `findings-report.md` | *(`--report`)* Findings grouped by severity then by rule, with a target/evidence table per issue and the fix recommendation, meant for pasting into SysReptor or an Obsidian vault. |
-| `shares.csv` | Every share seen: readable?, why not, files scanned, findings. |
-| `hosts.txt` | The targets scanned (or, with `--discover-only`, the discovered host list). |
+| `shares.csv` | Every share seen. Columns: `host`, `share`, `type`, `remark`, `readable`, `error` (why not readable, e.g. `access denied`), `files_scanned`, `findings`. Written together with `findings.csv`. |
+| `hosts.txt` | The targets scanned (or, with `--discover-only`, the discovered host list). Not written with `--local`. |
+
+`findings.jsonl` and `report.json` carry the full per-finding record: `host`, `share`, `path`, `unc`, `rule_id`, `rule_name`, `category`, `severity`, `score`, `confidence`, `source`, `line`, `snippet`, `context`, `secret`, `secret_len`, `secret_fp`, `paired_user`, `entropy`, `count`, `size`, `mtime`, `notes`, `hint`, `also`, `tags`, `id`. `report.json` adds `meta` (start/finish, duration, account, targets, mode, files scanned, bytes read, whether secrets were revealed, abort reason), `summary` (totals by severity and category), `affected_shares`, `credential_reuse` and the share inventory.
+
+Output files are created owner-only (directory `0700`, files `0600`) because they hold harvested secrets. `--format` selects only `json`, `csv` and `md`; `findings.jsonl` is always written. `--format csv` writes both `findings.csv` and `shares.csv`.
 
 Secrets are masked (`Su************!!`) everywhere unless you pass `--reveal`, **including** `findings.schema.json` and `findings-report.md` — they reuse the same masking as every other output, not a separate code path. A finding is about *where* the secret lives, and masked reports are safer to pass around. Treat `--reveal` output as sensitive.
 
@@ -208,10 +212,29 @@ sharesift --list-rules                 # what's loaded right now
 sharesift --rules corp.yml --check-rules   # validate a custom rule file through the real engine
 ```
 
+## Environment variables
+
+| Variable | Effect |
+|---|---|
+| `SHARESIFT_PASSWORD` | Password, used when `-p` is not given. Order of precedence: `-p`, `SHARESIFT_PASSWORD`, the creds file's `password`, then an interactive prompt. |
+| `KRB5CCNAME` | Kerberos ticket cache read by `-k`. |
+
+If no password, hash or Kerberos option is supplied and stdin is not a terminal, the run exits with code 2 instead of prompting. An NT hash given without an LM half (`-H NT`) is paired with the empty-LM placeholder automatically.
+
+## Notable behaviours
+
+- **First logon is made alone.** A wrong credential stops the run before any other host is touched. After `--max-auth-fail` rejected logons (or an immediately fatal result such as a locked or disabled account) the scan stops, writes what it has and exits with code 2.
+- **Required inputs.** Without `--local`, at least one of `-t`, `-T`, `--discover` or `--discover-only` is needed, and a username must come from `-u` or the creds file. `--discover` needs `-d` or `--base-dn`.
+- **`--discover-only`** writes `<output>/hosts.txt` and exits without scanning; scan the list later with `-T`.
+- **`--local DIR`** uses the same rules and reports with no SMB; the share name in findings is the directory name and the host is `local`.
+- **Ctrl-C** stops cleanly and writes partial reports.
+- **`--max-time`** stops the walk, writes partial results and records the reason in `meta.aborted`; the exit code stays 0.
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
-| 0 | Completed (findings may or may not exist). |
-| 2 | Usage error, auth/lockout abort, or `--max-time`/locked-account stop. |
+| 0 | Completed (findings may or may not exist), including a `--max-time` stop. |
+| 1 | `--check-rules` found a failing rule self-test. |
+| 2 | Usage error (missing target, username or password; bad `--rules`/`--creds-file`; discovery failure), or the scan was stopped by the logon/lockout guard. |
 | 130 | Interrupted (Ctrl-C) — partial reports are still written. |

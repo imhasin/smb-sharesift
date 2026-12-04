@@ -30,7 +30,7 @@ A plain run is a deep run: `--mode deep`, `--min-severity info`, free-floating e
 
 ```bash
 # one computer, every share the account can read
-sharesift -t fs01.corp.local -u jdoe -d corp.local -p 'Summer2024!'
+sharesift -t fs01.corp.local -u jdoe -d corp.local -p 'Passw0rd!'
 
 # a whole domain from the DC's IP (servers only), reviewed first
 sharesift --discover-only --dc-ip 10.0.0.5 -u jdoe -d corp.local --os-filter Server -o corp-hosts

@@ -7,7 +7,7 @@ How a real engagement runs front to back. The point of sharesift is to turn "eve
 | You have | Use |
 |---|---|
 | One server you already care about | `-t host` |
-| A subnet or a known list | `-t 10.10.0.0/24` or `-T servers.txt` |
+| A subnet or a known list | `-t 10.0.0.0/24` or `-T servers.txt` |
 | The reachable estate from a DC | `--discover --dc-ip <ip> --os-filter Server` (workstations dropped) |
 | Want to review before scanning | `--discover-only -o run` → inspect `run/hosts.txt` → `-T run/hosts.txt` |
 | Loot you already pulled | `--local DIR` (a mounted snapshot, a DFIR image — same engine, no network) |
