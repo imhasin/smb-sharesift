@@ -10,6 +10,11 @@ git tags; `setuptools-scm` derives the package version from them.
 
 ## [Unreleased]
 
+### Changed
+- scansecret-core 0.4.1: fewer false positives (unattend.xml pass names, Office document
+  properties) and new hits (UltraVNC `passwd`/`passwd2`, passwords in image EXIF/XMP text, real
+  documents under `Docs\` folders no longer demoted). No detection lost versus 0.4.0.
+
 ## [0.2.1] - 2026-12-02
 
 ### Changed
