@@ -6,7 +6,7 @@ Copy-paste one-liners grouped by engagement task. Replace `corp.local`, hosts an
 
 ```bash
 # every readable share on one computer
-sharesift -t fs01.corp.local -u jdoe -d corp.local -p 'Summer2024!'
+sharesift -t fs01.corp.local -u jdoe -d corp.local -p 'Passw0rd!'
 
 # only specific shares (glob)
 sharesift -t fs01.corp.local -u jdoe -d corp.local --share 'Finance*' --share HR
@@ -19,8 +19,8 @@ sharesift -t fs01.corp.local -u jdoe -d corp.local --include-admin-shares
 
 ```bash
 # a CIDR or range
-sharesift -t 10.10.0.0/24 -u jdoe -d corp.local
-sharesift -t 10.10.0.1-50 -u jdoe -d corp.local
+sharesift -t 10.0.0.0/24 -u jdoe -d corp.local
+sharesift -t 10.0.0.1-50 -u jdoe -d corp.local
 
 # a file of targets (from nxc ldap <dc> --computers, Get-ADComputer, etc.)
 sharesift -T servers.txt -u jdoe -d corp.local
@@ -36,8 +36,8 @@ sharesift -T corp-hosts/hosts.txt -u jdoe -d corp.local
 ## Authenticate without a cleartext password
 
 ```bash
-sharesift -t fs01 -u svc_audit -d corp.local -H 8846f7eaee8fb117ad06bdd830b7586c   # pass-the-hash
-SHARESIFT_PASSWORD='Summer2024!' sharesift -t fs01 -u jdoe -d corp.local            # env, not argv
+sharesift -t fs01 -u svc_audit -d corp.local -H 0123456789abcdef0123456789abcdef   # pass-the-hash
+SHARESIFT_PASSWORD='Passw0rd!' sharesift -t fs01 -u jdoe -d corp.local            # env, not argv
 sharesift -t fs01 -u jdoe -d corp.local -k                                          # Kerberos ccache
 ```
 
@@ -48,12 +48,12 @@ cat > creds.yml <<'EOF'
 smb:
   username: jdoe
   domain: corp.local
-  password: Summer2024!
+  password: Passw0rd!
 EOF
 chmod 600 creds.yml                              # it's a secret; sharesift warns if it isn't owner-only
 
 sharesift -t fs01.corp.local --creds-file creds.yml
-sharesift -t 10.10.0.0/24   --creds-file creds.yml --mode quick
+sharesift -t 10.0.0.0/24   --creds-file creds.yml --mode quick
 sharesift -t fs01.corp.local --creds-file creds.yml -u otheruser   # -u still overrides the file
 ```
 
