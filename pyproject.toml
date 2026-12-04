@@ -19,8 +19,8 @@ dependencies = [
     # `smb` extra pulls in impacket, which this tool's own SMB connection
     # handling (auth, credentials file, host discovery) still needs directly.
     # Pinned to a scansecret-core release commit.
-    # scansecret-core 0.4.1 + VBA macro extraction (unreleased); pinned to its merge commit ff179a1
-    "scansecret-core[smb,pdf,image] @ git+https://github.com/imhasin/scansecret-core.git@ff179a1e7babb1ed12deacf62076f39c98d85c70",
+    # scansecret-core 0.5.0 (VBA macro extraction); pinned to its release commit 160cb62
+    "scansecret-core[smb,pdf,image] @ git+https://github.com/imhasin/scansecret-core.git@160cb623074a8c99992b45dbccdb4aaebf927f25",
 ]
 
 [project.optional-dependencies]
