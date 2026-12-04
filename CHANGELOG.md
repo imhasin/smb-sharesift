@@ -10,6 +10,13 @@ git tags; `setuptools-scm` derives the package version from them.
 
 ## [Unreleased]
 
+### Added
+- VBA macro extraction (scansecret-core `ff179a1`): macro-enabled Office files on a share
+  (`.xlsm`/`.docm`/`.pptm`, legacy `.xls`/`.doc`/`.ppt`) now have their VBA module source
+  decompressed and scanned, so a credential in `ThisWorkbook` or `AutoOpen` is flagged, with
+  `found in vba:<module>` in the finding's notes. Bounded against hostile documents; no new
+  dependency.
+
 ### Changed
 - scansecret-core 0.4.1: fewer false positives (unattend.xml pass names, Office document
   properties) and new hits (UltraVNC `passwd`/`passwd2`, passwords in image EXIF/XMP text, real

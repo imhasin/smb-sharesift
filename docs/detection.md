@@ -48,7 +48,7 @@ critical >= 85   high >= 65   medium >= 45   low >= 25   else info
 
 ## Beyond plain text
 
-`docx/xlsx/pptx/odt` are unzipped and read as text (headers, footers, comments, notes included); **spreadsheets with a "Password" column become `Username:`/`Password:` pairs row by row** (same for CSV/TSV), because credential tables rarely say `password = x`. Legacy `doc/xls/ppt/msg` and PDFs go through string/text extraction; `zip` archives are opened (members classified and scanned, encrypted zips flagged, depth 2); UTF-16/BOM files (`.reg`, PowerShell output) are decoded. Credential **reuse** across files (same secret fingerprint in several locations) is surfaced in the report.
+`docx/xlsx/pptx/odt` are unzipped and read as text (headers, footers, comments, notes included); **spreadsheets with a "Password" column become `Username:`/`Password:` pairs row by row** (same for CSV/TSV), because credential tables rarely say `password = x`. Legacy `doc/xls/ppt/msg` and PDFs go through string/text extraction. **VBA macros** are decompressed and scanned as source: the `vbaProject.bin` inside `xlsm/docm/pptm` and the macro storage inside legacy `xls/doc/ppt`, so a connection string in `ThisWorkbook` or a password in `AutoOpen` is found and tagged `found in vba:<module>` (bounded stdlib OLE2 + MS-OVBA reader, safe on hostile files); `zip` archives are opened (members classified and scanned, encrypted zips flagged, depth 2); UTF-16/BOM files (`.reg`, PowerShell output) are decoded. Credential **reuse** across files (same secret fingerprint in several locations) is surfaced in the report.
 
 ## Compared with the tools it learns from
 
