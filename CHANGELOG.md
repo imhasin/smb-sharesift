@@ -10,6 +10,10 @@ git tags; `setuptools-scm` derives the package version from them.
 
 ## [Unreleased]
 
+### Security
+- scansecret-core pinned to `41d3980`: fixes quadratic-time regexes in PDF, OOXML and XMP
+  extraction, so a crafted document can no longer stall a scan worker for hours.
+
 ## [0.3.0] - 2026-12-04
 
 ### Added
