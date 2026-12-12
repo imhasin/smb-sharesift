@@ -1,0 +1,155 @@
+{
+ "label": "noise-after",
+ "files": 2911,
+ "tools": {
+  "sharesift": {
+   "flagged": [
+    "PyJWT-2.7.0.dist-info/METADATA",
+    "cryptography/hazmat/primitives/serialization/ssh.py",
+    "launchpadlib-1.11.0.egg-info/PKG-INFO",
+    "launchpadlib/tests/test_credential_store.py",
+    "lazr/restfulclient/tests/test_oauth.py",
+    "oauthlib/oauth1/rfc5849/endpoints/access_token.py",
+    "oauthlib/oauth1/rfc5849/endpoints/request_token.py",
+    "oauthlib/oauth1/rfc5849/parameters.py",
+    "oauthlib/oauth2/rfc6749/clients/base.py",
+    "oauthlib/oauth2/rfc6749/clients/mobile_application.py",
+    "oauthlib/oauth2/rfc6749/parameters.py",
+    "pip/_vendor/pyparsing/results.py",
+    "pyparsing/results.py"
+   ],
+   "findings": 17,
+   "rules": [
+    "cloud.http-auth-header",
+    "cred.password-in-prose",
+    "cred.secret-assignment",
+    "gl.jwt",
+    "key.private-key-header",
+    "pii.ssn"
+   ],
+   "seconds": 4.91
+  },
+  "sharesift-high": {
+   "flagged": [
+    "oauthlib/oauth1/rfc5849/endpoints/access_token.py",
+    "oauthlib/oauth1/rfc5849/endpoints/request_token.py",
+    "oauthlib/oauth2/rfc6749/clients/base.py"
+   ],
+   "findings": 3,
+   "rules": [
+    "cloud.http-auth-header",
+    "cred.secret-assignment"
+   ],
+   "seconds": 4.54
+  },
+  "gitleaks": {
+   "flagged": [
+    "cryptography/hazmat/backends/openssl/backend.py",
+    "jwt/algorithms.py",
+    "oauthlib/oauth1/rfc5849/__pycache__/parameters.cpython-312.pyc",
+    "oauthlib/oauth1/rfc5849/parameters.py",
+    "oauthlib/oauth2/rfc6749/__pycache__/parameters.cpython-312.pyc",
+    "oauthlib/oauth2/rfc6749/parameters.py",
+    "setuptools/_distutils/msvccompiler.py"
+   ],
+   "findings": 14,
+   "rules": [
+    "generic-api-key"
+   ],
+   "seconds": 5.43
+  },
+  "betterleaks": {
+   "flagged": [
+    "cryptography/hazmat/_oid.py",
+    "oauthlib/oauth1/rfc5849/__pycache__/parameters.cpython-312.pyc",
+    "oauthlib/oauth1/rfc5849/parameters.py",
+    "oauthlib/oauth2/rfc6749/__pycache__/parameters.cpython-312.pyc",
+    "oauthlib/oauth2/rfc6749/parameters.py",
+    "pip/_internal/utils/misc.py",
+    "pip/_vendor/rich/__pycache__/console.cpython-312.pyc",
+    "pip/_vendor/rich/__pycache__/console.cpython-313.pyc",
+    "pip/_vendor/urllib3/util/__pycache__/url.cpython-312.pyc",
+    "pip/_vendor/urllib3/util/__pycache__/url.cpython-313.pyc",
+    "pip/_vendor/urllib3/util/url.py",
+    "setuptools/_distutils/command/__pycache__/register.cpython-312.pyc"
+   ],
+   "findings": 18,
+   "rules": [
+    "generic-api-key",
+    "generic-credential-uri",
+    "generic-password"
+   ],
+   "seconds": 0.62
+  },
+  "trufflehog": {
+   "flagged": [
+    "pip/_vendor/urllib3/util/url.py"
+   ],
+   "findings": 1,
+   "rules": [
+    "URI"
+   ],
+   "seconds": 1.42
+  },
+  "detect-secrets": {
+   "flagged": [
+    "PIL/ImageFont.py",
+    "PyJWT-2.7.0.dist-info/METADATA",
+    "argcomplete/packages/_shlex.py",
+    "cryptography/hazmat/_oid.py",
+    "cryptography/hazmat/bindings/openssl/_conditional.py",
+    "cryptography/hazmat/primitives/serialization/ssh.py",
+    "gi/module.py",
+    "jwt/api_jws.py",
+    "launchpadlib/tests/test_credential_store.py",
+    "launchpadlib/tests/test_launchpad.py",
+    "lazr/restfulclient/tests/test_oauth.py",
+    "oauthlib/oauth2/rfc6749/clients/legacy_application.py",
+    "oauthlib/oauth2/rfc6749/tokens.py",
+    "pip/_vendor/urllib3/util/url.py"
+   ],
+   "findings": 16,
+   "rules": [
+    "AWS Access Key",
+    "Base64 High Entropy String",
+    "Basic Auth Credentials",
+    "JSON Web Token",
+    "Private Key",
+    "Secret Keyword"
+   ],
+   "seconds": 15.22
+  },
+  "snaffler": {
+   "flagged": [
+    "cryptography/hazmat/primitives/serialization/ssh.py",
+    "launchpadlib/__pycache__/credentials.cpython-312.pyc",
+    "launchpadlib/credentials.py",
+    "launchpadlib/tests/__pycache__/test_credential_store.cpython-312.pyc",
+    "launchpadlib/tests/test_credential_store.py",
+    "lazr/restfulclient/authorize/oauth.py",
+    "oauthlib/common.py",
+    "oauthlib/oauth1/rfc5849/__init__.py",
+    "oauthlib/oauth1/rfc5849/endpoints/base.py",
+    "oauthlib/oauth1/rfc5849/request_validator.py",
+    "oauthlib/oauth1/rfc5849/signature.py",
+    "oauthlib/oauth2/rfc6749/clients/legacy_application.py",
+    "oauthlib/oauth2/rfc6749/endpoints/metadata.py",
+    "oauthlib/oauth2/rfc6749/grant_types/__pycache__/client_credentials.cpython-312.pyc",
+    "oauthlib/oauth2/rfc6749/grant_types/__pycache__/resource_owner_password_credentials.cpython-312.pyc",
+    "oauthlib/oauth2/rfc6749/grant_types/client_credentials.py",
+    "oauthlib/oauth2/rfc6749/grant_types/resource_owner_password_credentials.py",
+    "oauthlib/oauth2/rfc6749/parameters.py",
+    "oauthlib/oauth2/rfc6749/tokens.py",
+    "oauthlib/oauth2/rfc8628/clients/device.py",
+    "pip/_internal/utils/misc.py"
+   ],
+   "findings": 21,
+   "rules": [
+    "KeepInlinePrivateKey",
+    "KeepNameContainsGreen",
+    "KeepPassOrKeyInCode"
+   ],
+   "seconds": 1.58
+  }
+ }
+}

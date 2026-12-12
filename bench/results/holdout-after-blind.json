@@ -1,0 +1,108 @@
+{
+ "label": "holdout-after",
+ "counts": [
+  41,
+  70
+ ],
+ "tools": {
+  "sharesift": {
+   "tp": 32,
+   "fn": 9,
+   "fp": 2,
+   "tn": 68,
+   "precision": 0.941,
+   "recall": 0.78,
+   "f1": 0.853,
+   "recall_content": 0.78,
+   "findings": 47,
+   "findings_in_clean": 2,
+   "groups": {
+    "password": [
+     12,
+     17
+    ],
+    "api-key": [
+     10,
+     13
+    ],
+    "financial": [
+     10,
+     11
+    ],
+    "path-only": [
+     0,
+     0
+    ]
+   },
+   "missed": [
+    "bots/telegram.py",
+    "ci/docker_login.sh",
+    "ci/vault.sh",
+    "finance/ap/remittance.html",
+    "it/handover_notes.docx",
+    "it/ticket_4411.txt",
+    "ops/ldapsearch.sh",
+    "ops/vpn_connect.sh",
+    "src/go/db.go"
+   ],
+   "false_positives": [
+    "src/lib/Credentials.cs",
+    "src/test/mock_users.json"
+   ],
+   "seconds": 1.3
+  },
+  "sharesift-high": {
+   "tp": 22,
+   "fn": 19,
+   "fp": 0,
+   "tn": 70,
+   "precision": 1.0,
+   "recall": 0.537,
+   "f1": 0.698,
+   "recall_content": 0.537,
+   "findings": 24,
+   "findings_in_clean": 0,
+   "groups": {
+    "password": [
+     10,
+     17
+    ],
+    "api-key": [
+     10,
+     13
+    ],
+    "financial": [
+     2,
+     11
+    ],
+    "path-only": [
+     0,
+     0
+    ]
+   },
+   "missed": [
+    "bots/telegram.py",
+    "ci/docker_login.sh",
+    "ci/vault.sh",
+    "crypto/hot_wallet.env",
+    "finance/ap/remittance.html",
+    "finance/board/MNPI_merger_brief.txt",
+    "finance/customers.json",
+    "finance/hr/comp_review.csv",
+    "finance/tax/vendor_w9_log.csv",
+    "finance/uk_suppliers.txt",
+    "finance/vendors.xml",
+    "hr/benefits_enrol.xml",
+    "it/handover_notes.docx",
+    "it/ticket_4411.txt",
+    "ops/ldapsearch.sh",
+    "ops/redis.conf",
+    "ops/snmpd.conf",
+    "ops/vpn_connect.sh",
+    "src/go/db.go"
+   ],
+   "false_positives": [],
+   "seconds": 1.32
+  }
+ }
+}

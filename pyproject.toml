@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68", "setuptools-scm>=8"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sharesift"
+dynamic = ["version"]
+description = "Audit the SMB shares an AD account can reach for exposed secrets and sensitive data."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+dependencies = [
+    # The detection engine (rule loading, format sniffing/extraction, scoring,
+    # validators) and the SMB/filesystem/SNMP walker adapters live in
+    # scansecret-core, its own standalone repo - see imhasin/scansecret-core's
+    # README. It is also consumed, independently, by scansecret (filesystem)
+    # and snmp-pentest-tool (SNMP), so changes to detection logic, or to the
+    # SMB walk algorithm itself, belong there, not duplicated here. The
+    # `smb` extra pulls in impacket, which this tool's own SMB connection
+    # handling (auth, credentials file, host discovery) still needs directly.
+    # Pinned to a scansecret-core release commit.
+    # scansecret-core 0.5.0 + PDF/OOXML/XMP regex DoS fix; pinned to its v0.5.1 commit
+    "scansecret-core[smb,pdf,image] @ git+https://github.com/imhasin/scansecret-core.git@db3896b0530cbbeffea27964e05ef7feef990144",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-cov>=5.0"]
+
+[project.scripts]
+sharesift = "sharesift.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+# The version is derived from git (tag + commits since tag), so every commit on
+# main produces a new version string. That is what makes `pipx upgrade sharesift`
+# actually reinstall: pip/pipx skip a reinstall when the version is unchanged,
+# which is exactly what breaks tools that hard-code version = "0.1.0".
+[tool.setuptools_scm]
+version_file = "src/sharesift/_version.py"
+fallback_version = "0.0.0+unknown"
